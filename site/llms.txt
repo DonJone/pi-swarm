@@ -1,0 +1,25 @@
+# pi-swarm
+
+- Current Version: 0.1.0
+- Repository: https://github.com/DonJone/pi-swarm
+- License: MIT
+- Author: DonJone (https://github.com/DonJone)
+- Platform: Node.js 22+
+
+## Summary
+pi-swarm is a peer-to-peer multi-agent swarm plugin for Antigravity, built on the pi CLI. It orchestrates local pi CLI workers over a shared append-only message board. A coordinator posts an assignment, workers read the board, do their work, and post results back with explicit @mentions.
+
+## Key Concepts
+- Coordinator: the agent that assigns work and tracks progress across the swarm.
+- Workers: peer agents that read the shared board, do assigned work, and post updates.
+- Shared Board: an append-only message log all swarm members read and write to.
+- Workspace modes: inherit (share the main directory), share (shared workspace), or branch (isolated Git worktree or clone).
+- Models and thinking tiers: workers use the pi CLI default model, or the model set in PI_SWARM_DEFAULT_MODEL. Default thinking level is medium for direct workers and low for nested helpers.
+
+## Interfaces
+A visual side panel for Antigravity shows the live board, an @mention composer, and a workers view for spawning workers, switching models, and stopping workers.
+
+## Links
+- GitHub: https://github.com/DonJone/pi-swarm
+- Releases: https://github.com/DonJone/pi-swarm/releases
+- Issues: https://github.com/DonJone/pi-swarm/issues

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- High-contrast swarm network emblem with 10% margin and transparent background -->
+  <g stroke="#0EA5E9" stroke-width="5" stroke-linecap="round">
+    <line x1="64" y1="64" x2="64" y2="24"/>
+    <line x1="64" y1="64" x2="98" y2="44"/>
+    <line x1="64" y1="64" x2="98" y2="84"/>
+    <line x1="64" y1="64" x2="64" y2="104"/>
+    <line x1="64" y1="64" x2="30" y2="84"/>
+    <line x1="64" y1="64" x2="30" y2="44"/>
+  </g>
+  <g stroke="#38BDF8" stroke-width="2.5" stroke-dasharray="4 4" opacity="0.8">
+    <polygon points="64,24 98,44 98,84 64,104 30,84 30,44"/>
+  </g>
+  <!-- Peer worker nodes -->
+  <circle cx="64" cy="24" r="9" fill="#F59E0B" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="98" cy="44" r="9" fill="#10B981" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="98" cy="84" r="9" fill="#F59E0B" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="64" cy="104" r="9" fill="#10B981" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="30" cy="84" r="9" fill="#F59E0B" stroke="#0F172A" stroke-width="3"/>
+  <circle cx="30" cy="44" r="9" fill="#10B981" stroke="#0F172A" stroke-width="3"/>
+  <!-- Coordinator hub node with pi symbol -->
+  <circle cx="64" cy="64" r="21" fill="#0284C7" stroke="#0F172A" stroke-width="3.5"/>
+  <path d="M54 56H74M59 56V73M69 56V70C69 72 70.5 73 72.5 73" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Pi Swarm — 本地 pi CLI Worker 点对点编排</title>
+  <meta name="description" content="Pi Swarm 是点对点多代理编排插件，通过共享的仅追加消息板调度本地 pi CLI Worker，既可作为 Antigravity 插件侧边栏使用，也可作为独立 MCP 服务器接入其他 MCP 客户端。" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://donjone.github.io/pi-swarm/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://donjone.github.io/pi-swarm/" />
+  <link rel="alternate" hreflang="en" href="https://donjone.github.io/pi-swarm/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://donjone.github.io/pi-swarm/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Pi Swarm" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:title" content="Pi Swarm — 本地 pi CLI Worker 点对点编排" />
+  <meta property="og:description" content="Pi Swarm 是点对点多代理编排插件，通过共享的仅追加消息板调度本地 pi CLI Worker，既可作为 Antigravity 插件侧边栏使用，也可作为独立 MCP 服务器接入其他 MCP 客户端。" />
+  <meta property="og:url" content="https://donjone.github.io/pi-swarm/" />
+  <meta property="og:image" content="https://donjone.github.io/pi-swarm/assets/og-cover-zh.png" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pi Swarm — 本地 pi CLI Worker 点对点编排" />
+  <meta name="twitter:description" content="Pi Swarm 是点对点多代理编排插件，通过共享的仅追加消息板调度本地 pi CLI Worker，既可作为 Antigravity 插件侧边栏使用，也可作为独立 MCP 服务器接入其他 MCP 客户端。" />
+  <meta name="twitter:image" content="https://donjone.github.io/pi-swarm/assets/og-cover-zh.png" />
+
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;700&display=swap" />
+  <link rel="stylesheet" href="styles.css?v=1" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://donjone.github.io/pi-swarm/#software",
+        "name": "Pi Swarm",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "NODE.JS 22+ \u00b7 MCP",
+        "softwareVersion": "0.1.0",
+        "url": "https://donjone.github.io/pi-swarm/",
+        "downloadUrl": "https://github.com/DonJone/pi-swarm/releases",
+        "codeRepository": "https://github.com/DonJone/pi-swarm"
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://donjone.github.io/pi-swarm/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "什么是 Pi Swarm？",
+            "acceptedAnswer": { "@type": "Answer", "text": "Pi Swarm 是点对点多代理编排插件，通过 Model Context Protocol（MCP）服务器调度本地 pi CLI Worker，提供 Antigravity 插件侧边栏，也可作为独立 MCP 服务器与其他 MCP 客户端配合使用。" }
+          },
+          {
+            "@type": "Question",
+            "name": "运行 Pi Swarm 需要哪些环境？",
+            "acceptedAnswer": { "@type": "Answer", "text": "需要 Node.js 22 及以上版本，以及已安装并通过身份验证的 pi CLI。若使用 share 或 branch 工作区模式还需要 Git，inherit 模式则无需 Git。" }
+          },
+          {
+            "@type": "Question",
+            "name": "Worker 有哪些状态？",
+            "acceptedAnswer": { "@type": "Answer", "text": "每个 Worker 处于 waiting（等待，零开销，直到被 @ 提及唤醒）、working（工作中）、stopped（已停止，@ 提及后恢复并保留会话）或 killed（已终止，并删除其隔离工作区）四种状态之一。" }
+          },
+          {
+            "@type": "Question",
+            "name": "三种工作区模式有什么区别？",
+            "acceptedAnswer": { "@type": "Answer", "text": "inherit 共享同一工作目录，速度最快；share 基于 Git 工作树，适合多个 Worker 并发编辑同一仓库；branch 是完全独立的本地 Git 克隆，适合彻底隔离的工作。" }
+          },
+          {
+            "@type": "Question",
+            "name": "如何选择 Worker 使用的模型？",
+            "acceptedAnswer": { "@type": "Answer", "text": "可通过 PI_SWARM_DEFAULT_MODEL 环境变量设置默认模型；未设置时 Worker 使用 pi CLI 自身配置的默认模型，也可以为单个 Worker 指定 provider/model 形式的模型规格。" }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="nav-inner">
+      <a class="brand" href="./">
+        <img src="assets/logo.png" alt="Pi Swarm 图标" width="24" height="24" />
+        <span class="brand-wordmark">PI-SWARM</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#overview">概览</a>
+        <a href="#specs">规格</a>
+        <a href="#download">下载</a>
+        <a href="#changelog">日志</a>
+        <a href="https://github.com/DonJone/pi-swarm" rel="noopener">源代码</a>
+        <a class="lang-switch" href="en/" hreflang="en" lang="en">EN</a>
+      </nav>
+      <button class="menu-toggle" type="button" aria-label="打开导航菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <line x1="3" y1="8" x2="21" y2="8" />
+          <line x1="3" y1="16" x2="21" y2="16" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="mobile-drawer" class="mobile-drawer" inert>
+    <nav aria-label="移动端导航">
+      <a href="#overview">概览</a>
+      <a href="#specs">规格</a>
+      <a href="#download">下载</a>
+      <a href="#changelog">更新日志</a>
+      <a href="https://github.com/DonJone/pi-swarm" rel="noopener">源代码</a>
+      <a href="en/" hreflang="en" lang="en">ENGLISH</a>
+    </nav>
+  </div>
+
+  <main>
+    <section class="hero-band" aria-label="Pi Swarm 概览">
+      <div class="hero-media" aria-hidden="true">
+        <img src="assets/hero-swarm.svg" alt="" width="2400" height="1350" fetchpriority="high" />
+      </div>
+      <div class="container hero-content">
+        <div class="hero-stack">
+          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.1.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
+          <h1 class="display-xxl hero-title">点对点多代理编排</h1>
+          <p class="body-lg hero-lead">Pi Swarm 是点对点多代理编排插件，通过共享的仅追加消息板调度本地 pi CLI Worker，既可作为 Antigravity 插件侧边栏使用，也可作为独立 MCP 服务器接入其他 MCP 客户端。</p>
+          <div class="hero-action">
+            <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
+              <span>立即下载</span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M3 8h10M9 4l4 4-4 4" />
+              </svg>
+            </a>
+            <p class="hero-subline">
+              <a class="link-on-dark" href="https://github.com/DonJone/pi-swarm" rel="noopener">GitHub</a>
+              <span>MIT</span>
+            </p>
+          </div>
+        </div>
+      </div>
+      <a class="scroll-indicator" href="#overview" aria-label="向下浏览">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </a>
+    </section>
+
+    <section id="overview" class="band band-night">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">01 / OVERVIEW</p>
+            <h2 class="display-xl">核心体验</h2>
+          </div>
+          <p class="body-lg band-head-copy">协调者通过共享的仅追加消息板调度本地 pi CLI Worker；Worker 之间以 @ 提及互相唤醒、各自选择工作区隔离方式，协调者无需持续轮询即可掌握整体进度。</p>
+        </div>
+        <figure class="stage-figure" data-reveal>
+          <div class="stage-frame">
+            <img src="assets/architecture.svg" alt="Pi Swarm 架构图：协调者、共享消息板与对等 Worker" width="1920" height="960" loading="lazy" decoding="async" />
+          </div>
+        </figure>
+        <div class="telemetry-strip" data-reveal>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">04</span>
+            <span class="telemetry-label">种 Worker 状态</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">03</span>
+            <span class="telemetry-label">种工作区模式</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">05</span>
+            <span class="telemetry-label">个 MCP 工具</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">01</span>
+            <span class="telemetry-label">个共享消息板</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="specs" class="band band-soft">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">02 / SPECIFICATIONS</p>
+            <h2 class="display-lg">技术规格</h2>
+          </div>
+        </div>
+        <div class="spec-table-wrap" tabindex="0" data-reveal>
+          <table class="spec-table">
+            <tbody>
+              <tr>
+                <th scope="row">运行环境</th>
+                <td>NODE.JS 22+ &middot; MCP</td>
+              </tr>
+              <tr>
+                <th scope="row">插件形态</th>
+                <td>MCP 服务器 / Antigravity 插件</td>
+              </tr>
+              <tr>
+                <th scope="row">Worker 调用方式</th>
+                <td>pi --mode rpc</td>
+              </tr>
+              <tr>
+                <th scope="row">工作区模式</th>
+                <td>inherit / share / branch</td>
+              </tr>
+              <tr>
+                <th scope="row">思考层级</th>
+                <td>off – max</td>
+              </tr>
+              <tr>
+                <th scope="row">协议</th>
+                <td>MIT</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="band band-night">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">03 / INSTALL</p>
+            <h2 class="display-lg">下载与构建</h2>
+          </div>
+        </div>
+        <div class="deploy-cta-row" data-reveal>
+          <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
+            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.1.0</span>)</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" />
+            </svg>
+          </a>
+          <a class="link-on-dark caption" href="https://github.com/DonJone/pi-swarm" rel="noopener">查看 GitHub 源码</a>
+        </div>
+        <div class="deploy-grid" data-reveal>
+          <div class="deploy-panel">
+            <h3>快速安装</h3>
+            <p>克隆仓库并链接为 Antigravity 插件：</p>
+            <div class="cmd-block">
+              <div class="cmd-header">
+                <span class="cmd-label">SHELL</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-install" data-label="复制" data-copied-label="已复制">复制</button>
+              </div>
+              <pre role="region" aria-label="安装命令" tabindex="0"><code id="cmd-install">git clone https://github.com/DonJone/pi-swarm.git && ln -s "$(pwd)/pi-swarm" ~/.gemini/config/plugins/pi-swarm</code></pre>
+            </div>
+          </div>
+          <div class="deploy-panel">
+            <h3>源码构建</h3>
+            <p>安装依赖并构建侧边栏界面：</p>
+            <div class="cmd-block">
+              <div class="cmd-header">
+                <span class="cmd-label">SHELL</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-build" data-label="复制" data-copied-label="已复制">复制</button>
+              </div>
+              <pre role="region" aria-label="源码构建命令" tabindex="0"><code id="cmd-build">npm install && npm run build:ui</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="changelog" class="band band-soft" aria-labelledby="changelog-heading">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">04 / CHANGELOG</p>
+            <h2 id="changelog-heading" class="display-lg">更新日志</h2>
+          </div>
+        </div>
+        <div class="changelog-list" data-changelog-list data-reveal>
+          <!-- CHANGELOG:START -->
+          <p class="changelog-paragraph"><a class="link-on-dark" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">查看 GitHub Releases</a></p>
+          <!-- CHANGELOG:END -->
+        </div>
+        <div class="changelog-footer" data-reveal>
+          <button class="btn-ghost changelog-more-btn" type="button" data-changelog-more hidden>
+            <span>展开更多版本</span>
+          </button>
+          <a class="link-on-dark caption" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">查看全部 GitHub Releases</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="band band-night" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">05 / FAQ</p>
+            <h2 id="faq-heading" class="display-lg">常见问题</h2>
+          </div>
+        </div>
+        <div class="faq-list" data-reveal>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">01</span>
+              <span>什么是 Pi Swarm？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>Pi Swarm 是点对点多代理编排插件，通过 Model Context Protocol（MCP）服务器调度本地 pi CLI Worker，提供 Antigravity 插件侧边栏，也可作为独立 MCP 服务器与其他 MCP 客户端配合使用。</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">02</span>
+              <span>运行 Pi Swarm 需要哪些环境？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>需要 Node.js 22 及以上版本，以及已安装并通过身份验证的 pi CLI。若使用 share 或 branch 工作区模式还需要 Git，inherit 模式则无需 Git。</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">03</span>
+              <span>Worker 有哪些状态？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>每个 Worker 处于 waiting（等待，零开销，直到被 @ 提及唤醒）、working（工作中）、stopped（已停止，@ 提及后恢复并保留会话）或 killed（已终止，并删除其隔离工作区）四种状态之一。</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">04</span>
+              <span>三种工作区模式有什么区别？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>inherit 共享同一工作目录，速度最快；share 基于 Git 工作树，适合多个 Worker 并发编辑同一仓库；branch 是完全独立的本地 Git 克隆，适合彻底隔离的工作。</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">05</span>
+              <span>如何选择 Worker 使用的模型？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>可通过 PI_SWARM_DEFAULT_MODEL 环境变量设置默认模型；未设置时 Worker 使用 pi CLI 自身配置的默认模型，也可以为单个 Worker 指定 provider/model 形式的模型规格。</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <nav class="footer-nav" aria-label="页脚链接">
+        <a href="https://github.com/DonJone/pi-swarm" rel="noopener">GITHUB</a>
+        <a href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">RELEASES</a>
+        <a href="#changelog">更新日志</a>
+        <a href="en/" hreflang="en" lang="en">ENGLISH</a>
+      </nav>
+      <p class="footer-meta">
+        PI-SWARM &copy; 2026 <a class="link-on-dark" href="https://github.com/DonJone" rel="noopener">DonJone</a> &middot; MIT
+      </p>
+    </div>
+  </footer>
+
+  <script src="site.js?v=1" defer></script>
+</body>
+</html>

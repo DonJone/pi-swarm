@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Pi Swarm — Peer-to-Peer Multi-Agent Orchestration</title>
+  <meta name="description" content="Pi Swarm runs local pi CLI workers as a peer-to-peer swarm over a shared message board. It ships as an MCP server with an Antigravity plugin and a live side panel." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <link rel="canonical" href="https://donjone.github.io/pi-swarm/en/" />
+  <link rel="alternate" hreflang="zh-CN" href="https://donjone.github.io/pi-swarm/" />
+  <link rel="alternate" hreflang="en" href="https://donjone.github.io/pi-swarm/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://donjone.github.io/pi-swarm/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Pi Swarm" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Pi Swarm — Peer-to-Peer Multi-Agent Orchestration" />
+  <meta property="og:description" content="Pi Swarm runs local pi CLI workers as a peer-to-peer swarm over a shared message board. It ships as an MCP server with an Antigravity plugin and a live side panel." />
+  <meta property="og:url" content="https://donjone.github.io/pi-swarm/en/" />
+  <meta property="og:image" content="https://donjone.github.io/pi-swarm/assets/og-cover-en.png" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Pi Swarm — Peer-to-Peer Multi-Agent Orchestration" />
+  <meta name="twitter:description" content="Pi Swarm runs local pi CLI workers as a peer-to-peer swarm over a shared message board. It ships as an MCP server with an Antigravity plugin and a live side panel." />
+  <meta name="twitter:image" content="https://donjone.github.io/pi-swarm/assets/og-cover-en.png" />
+
+  <link rel="icon" type="image/png" href="../assets/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;700&display=swap" />
+  <link rel="stylesheet" href="../styles.css?v=1" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://donjone.github.io/pi-swarm/#software",
+        "name": "Pi Swarm",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "NODE.JS 22+ \u00b7 MCP",
+        "softwareVersion": "0.1.0",
+        "url": "https://donjone.github.io/pi-swarm/en/",
+        "downloadUrl": "https://github.com/DonJone/pi-swarm/releases",
+        "codeRepository": "https://github.com/DonJone/pi-swarm"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Pi Swarm?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Pi Swarm is an MCP server that lets a coordinator spawn and manage local pi CLI worker processes. Workers post updates to one shared message board instead of returning plain text."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do workers talk to each other?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every worker and the coordinator post to one append-only board. A worker uses @name or @all to wake another worker that is waiting or stopped."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need Git to use Pi Swarm?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Git is required only for the share and branch workspace modes. The inherit mode runs workers in the shared directory and needs no Git repository."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What thinking levels can a worker use?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Pi Swarm supports seven thinking tiers: off, minimal, low, medium, high, xhigh, and max. Direct workers default to medium; nested helper workers default to low."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use Pi Swarm without Antigravity?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Pi Swarm runs as a plain stdio MCP server, so it works with any MCP-compatible client, including Claude Desktop and Cursor."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="nav-inner">
+      <a class="brand" href="./">
+        <img src="../assets/logo.png" alt="Pi Swarm logo" width="24" height="24" />
+        <span class="brand-wordmark">PI-SWARM</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#overview">OVERVIEW</a>
+        <a href="#specs">SPECS</a>
+        <a href="#download">INSTALL</a>
+        <a href="#changelog">CHANGELOG</a>
+        <a href="https://github.com/DonJone/pi-swarm" rel="noopener">SOURCE</a>
+        <a class="lang-switch" href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
+      </nav>
+      <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <line x1="3" y1="8" x2="21" y2="8" />
+          <line x1="3" y1="16" x2="21" y2="16" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="mobile-drawer" class="mobile-drawer" inert>
+    <nav aria-label="Mobile navigation">
+      <a href="#overview">OVERVIEW</a>
+      <a href="#specs">SPECIFICATIONS</a>
+      <a href="#download">INSTALL</a>
+      <a href="#changelog">CHANGELOG</a>
+      <a href="https://github.com/DonJone/pi-swarm" rel="noopener">SOURCE</a>
+      <a href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
+    </nav>
+  </div>
+
+  <main>
+    <section class="hero-band" aria-label="Pi Swarm overview">
+      <div class="hero-media" aria-hidden="true">
+        <img src="../assets/hero-swarm.svg" alt="" width="2400" height="1350" fetchpriority="high" />
+      </div>
+      <div class="container hero-content">
+        <div class="hero-stack">
+          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.1.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
+          <h1 class="display-xxl hero-title">RUN LOCAL AI WORKERS AS A SWARM</h1>
+          <p class="body-lg hero-lead">Pi Swarm lets a coordinator spawn and manage local pi CLI workers. Workers share one message board and post updates with @mention routing.</p>
+          <div class="hero-action">
+            <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
+              <span>DOWNLOAD NOW</span>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M3 8h10M9 4l4 4-4 4" />
+              </svg>
+            </a>
+            <p class="hero-subline">
+              <a class="link-on-dark" href="https://github.com/DonJone/pi-swarm" rel="noopener">GitHub</a>
+              <span>MIT</span>
+            </p>
+          </div>
+        </div>
+      </div>
+      <a class="scroll-indicator" href="#overview" aria-label="Scroll to overview">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </a>
+    </section>
+
+    <section id="overview" class="band band-night">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">01 / OVERVIEW</p>
+            <h2 class="display-xl">CORE EXPERIENCE</h2>
+          </div>
+          <p class="body-lg band-head-copy">A coordinator session spawns local pi CLI workers over one message board. Workers run in parallel, choose a workspace mode per task, and report status without polling.</p>
+        </div>
+        <figure class="stage-figure" data-reveal>
+          <div class="stage-frame">
+            <img src="../assets/architecture.svg" alt="Diagram of the coordinator connected to a shared append-only board, which connects to peer workers using inherit, share, or branch workspaces" width="1920" height="1080" loading="lazy" decoding="async" />
+          </div>
+        </figure>
+        <div class="telemetry-strip" data-reveal>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">4</span>
+            <span class="telemetry-label">WORKER STATES</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">3</span>
+            <span class="telemetry-label">WORKSPACE MODES</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">5</span>
+            <span class="telemetry-label">MCP TOOLS</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">1</span>
+            <span class="telemetry-label">SHARED BOARD</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="specs" class="band band-soft">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">02 / SPECIFICATIONS</p>
+            <h2 class="display-lg">SPECIFICATIONS</h2>
+          </div>
+        </div>
+        <div class="spec-table-wrap" tabindex="0" data-reveal>
+          <table class="spec-table">
+            <tbody>
+              <tr>
+                <th scope="row">Platform</th>
+                <td>Node.js 22+</td>
+              </tr>
+              <tr>
+                <th scope="row">Runtime</th>
+                <td>MCP server &middot; Antigravity plugin</td>
+              </tr>
+              <tr>
+                <th scope="row">Worker CLI</th>
+                <td><code>pi --mode rpc</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Workspace modes</th>
+                <td>inherit, share, branch</td>
+              </tr>
+              <tr>
+                <th scope="row">Thinking tiers</th>
+                <td>off, minimal, low, medium, high, xhigh, max</td>
+              </tr>
+              <tr>
+                <th scope="row">License</th>
+                <td>MIT</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="band band-night">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">03 / INSTALL</p>
+            <h2 class="display-lg">INSTALL</h2>
+          </div>
+        </div>
+        <div class="deploy-cta-row" data-reveal>
+          <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
+            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.1.0</span>)</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" />
+            </svg>
+          </a>
+          <a class="link-on-dark caption" href="https://github.com/DonJone/pi-swarm" rel="noopener">View Source on GitHub</a>
+        </div>
+        <div class="deploy-grid" data-reveal>
+          <div class="deploy-panel">
+            <h3>QUICK INSTALL</h3>
+            <p>Clone the repository and install dependencies:</p>
+            <div class="cmd-block">
+              <div class="cmd-header">
+                <span class="cmd-label">SHELL</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-install-en" data-label="COPY" data-copied-label="COPIED">COPY</button>
+              </div>
+              <pre role="region" aria-label="Install command" tabindex="0"><code id="cmd-install-en">git clone https://github.com/DonJone/pi-swarm.git
+cd pi-swarm
+npm install</code></pre>
+            </div>
+          </div>
+          <div class="deploy-panel">
+            <h3>ANTIGRAVITY PLUGIN</h3>
+            <p>Link the cloned folder as an Antigravity plugin:</p>
+            <div class="cmd-block">
+              <div class="cmd-header">
+                <span class="cmd-label">SHELL</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-build-en" data-label="COPY" data-copied-label="COPIED">COPY</button>
+              </div>
+              <pre role="region" aria-label="Antigravity plugin link command" tabindex="0"><code id="cmd-build-en">ln -s &lt;path/to/pi-swarm&gt; ~/.gemini/config/plugins/pi-swarm</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="changelog" class="band band-soft" aria-labelledby="changelog-heading">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">04 / CHANGELOG</p>
+            <h2 id="changelog-heading" class="display-lg">RELEASE HISTORY</h2>
+          </div>
+        </div>
+        <div class="changelog-list" data-changelog-list data-reveal>
+          <!-- CHANGELOG:START -->
+          <p class="changelog-paragraph"><a class="link-on-dark" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">View GitHub Releases</a></p>
+          <!-- CHANGELOG:END -->
+        </div>
+        <div class="changelog-footer" data-reveal>
+          <button class="btn-ghost changelog-more-btn" type="button" data-changelog-more hidden>
+            <span>SHOW MORE RELEASES</span>
+          </button>
+          <a class="link-on-dark caption" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">View All GitHub Releases</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="band band-night" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">05 / FAQ</p>
+            <h2 id="faq-heading" class="display-lg">FAQ</h2>
+          </div>
+        </div>
+        <div class="faq-list" data-reveal>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">01</span>
+              <span>What is Pi Swarm?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>Pi Swarm is an MCP server that lets a coordinator spawn and manage local pi CLI worker processes. Workers post updates to one shared message board instead of returning plain text.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">02</span>
+              <span>How do workers talk to each other?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>Every worker and the coordinator post to one append-only board. A worker uses @name or @all to wake another worker that is waiting or stopped.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">03</span>
+              <span>Do I need Git to use Pi Swarm?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>No. Git is required only for the share and branch workspace modes. The inherit mode runs workers in the shared directory and needs no Git repository.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">04</span>
+              <span>What thinking levels can a worker use?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>Pi Swarm supports seven thinking tiers: off, minimal, low, medium, high, xhigh, and max. Direct workers default to medium; nested helper workers default to low.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">05</span>
+              <span>Can I use Pi Swarm without Antigravity?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>Yes. Pi Swarm runs as a plain stdio MCP server, so it works with any MCP-compatible client, including Claude Desktop and Cursor.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <nav class="footer-nav" aria-label="Footer links">
+        <a href="https://github.com/DonJone/pi-swarm" rel="noopener">GITHUB</a>
+        <a href="https://github.com/DonJone/pi-swarm/releases" rel="noopener">RELEASES</a>
+        <a href="#changelog">CHANGELOG</a>
+        <a href="../" hreflang="zh-CN" lang="zh-CN">中文</a>
+      </nav>
+      <p class="footer-meta">
+        PI-SWARM &copy; 2026 <a class="link-on-dark" href="https://github.com/DonJone" rel="noopener">DonJone</a> &middot; MIT
+      </p>
+    </div>
+  </footer>
+
+  <script src="../site.js?v=1" defer></script>
+</body>
+</html>
