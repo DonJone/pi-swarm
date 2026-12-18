@@ -1,0 +1,162 @@
+/**
+ * Workspace isolation for pi-swarm workers, aligned with Antigravity native swarm:
+ * - "inherit": share the parent's working directory
+ * - "share":   git worktree sharing the parent repository's object store
+ * - "branch":  isolated local git clone
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
+
+export const WORKSPACE_MODES = Object.freeze(['inherit', 'share', 'branch']);
+
+function runGit(cwd, args) {
+  try {
+    const stdout = execFileSync('git', ['-C', cwd, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    return { ok: true, stdout, stderr: '' };
+  } catch (err) {
+    return {
+      ok: false,
+      stdout: typeof err.stdout === 'string' ? err.stdout : '',
+      stderr: typeof err.stderr === 'string' ? err.stderr : String(err.message || err),
+    };
+  }
+}
+
+/**
+ * Inspect whether dir is inside a git repository with a valid HEAD commit.
+ */
+export function inspectRepo(dir) {
+  const top = runGit(dir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) {
+    return { isGitRepo: false, gitRoot: null, hasHead: false, head: null };
+  }
+  const gitRoot = top.stdout.trim();
+  const headRes = runGit(gitRoot, ['rev-parse', '--verify', 'HEAD']);
+  return {
+    isGitRepo: true,
+    gitRoot,
+    hasHead: headRes.ok,
+    head: headRes.ok ? headRes.stdout.trim() : null,
+  };
+}
+
+/**
+ * Provision a worker workspace according to mode ("inherit" | "share" | "branch").
+ */
+export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branchName }) {
+  if (!WORKSPACE_MODES.includes(mode)) {
+    throw new Error(`Invalid workspace mode "${mode}". Use "inherit", "share", or "branch".`);
+  }
+  if (mode === 'inherit') {
+    return { workspace: 'inherit', cwd: parentCwd, branch: null };
+  }
+
+  const repo = inspectRepo(parentCwd);
+  if (!repo.isGitRepo) {
+    throw new Error(
+      `Workspace mode '${mode}' requires a Git repository; use 'inherit' for non-Git directories.`,
+    );
+  }
+  if (!repo.hasHead) {
+    throw new Error(
+      `Cannot create "${mode}" workspace: "${parentCwd}" has no committed HEAD. Create an initial commit first.`,
+    );
+  }
+  if (existsSync(targetPath)) {
+    throw new Error(`Workspace path already exists: ${targetPath}`);
+  }
+  mkdirSync(dirname(targetPath), { recursive: true });
+
+  if (mode === 'share') {
+    const res = runGit(parentCwd, ['worktree', 'add', '-b', branchName, targetPath, 'HEAD']);
+    if (!res.ok) {
+      throw new Error(`git worktree add failed: ${res.stderr.trim() || res.stdout.trim()}`);
+    }
+    return { workspace: 'share', cwd: targetPath, branch: branchName };
+  }
+
+  // mode === 'branch': isolated local clone checked out on a dedicated branch.
+  // Capture the source HEAD commit explicitly so a detached HEAD on the
+  // source repository (not pointing at any branch) is handled the same way
+  // as an attached one: the new branch always starts from the exact commit
+  // the source had, regardless of how the clone itself resolved its own HEAD.
+  const sourceHeadSha = repo.head;
+  const cloneRes = runGit(dirname(targetPath), ['clone', '--local', '--no-hardlinks', parentCwd, targetPath]);
+  if (!cloneRes.ok) {
+    throw new Error(`git clone failed: ${cloneRes.stderr.trim() || cloneRes.stdout.trim()}`);
+  }
+  const coRes = runGit(targetPath, ['checkout', '-b', branchName, sourceHeadSha]);
+  if (!coRes.ok) {
+    rmSync(targetPath, { recursive: true, force: true });
+    throw new Error(`git checkout -b failed: ${coRes.stderr.trim() || coRes.stdout.trim()}`);
+  }
+  return { workspace: 'branch', cwd: targetPath, branch: branchName };
+}
+
+/**
+ * Verify that a workspace path is strictly inside the managed workspaces
+ * directory before any destructive filesystem or git operation runs on it.
+ * Throws a clear error instead of silently refusing, so callers cannot
+ * mistake a rejected deletion for a no-op.
+ */
+function assertWithinWorkspacesDir(cwd, workspacesDir) {
+  if (!workspacesDir) {
+    throw new Error('removeWorkspace requires "workspacesDir" to verify the workspace path is safe to delete.');
+  }
+  const resolvedRoot = resolve(workspacesDir);
+  const resolvedCwd = resolve(cwd);
+  const rel = relative(resolvedRoot, resolvedCwd);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(
+      `Refusing to remove workspace "${cwd}": it is outside the managed workspaces directory "${workspacesDir}".`,
+    );
+  }
+}
+
+/**
+ * Delete a worker's isolated workspace ("share" worktree or "branch" clone).
+ * No-op for "inherit".
+ */
+export function removeWorkspace({ workspace, parentCwd, cwd, branch, workspacesDir }) {
+  if (workspace === 'inherit' || !cwd) {
+    return { removed: false };
+  }
+
+  assertWithinWorkspacesDir(cwd, workspacesDir);
+
+  if (workspace === 'branch') {
+    if (existsSync(cwd)) {
+      rmSync(cwd, { recursive: true, force: true });
+      return { removed: true };
+    }
+    return { removed: false };
+  }
+
+  // workspace === 'share'
+  const repo = parentCwd ? inspectRepo(parentCwd) : { isGitRepo: false, gitRoot: null };
+  const gitRoot = repo.gitRoot || parentCwd;
+  let removed = false;
+
+  if (existsSync(cwd)) {
+    const res = gitRoot ? runGit(gitRoot, ['worktree', 'remove', '--force', cwd]) : { ok: false };
+    if (!res.ok) {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+    removed = true;
+  }
+
+  if (gitRoot) {
+    runGit(gitRoot, ['worktree', 'prune']);
+    if (branch) {
+      // Tidy merged branches automatically; leave unmerged branches intact so commits are recoverable.
+      runGit(gitRoot, ['branch', '-d', branch]);
+    }
+  }
+
+  return { removed };
+}

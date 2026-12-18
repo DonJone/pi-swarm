@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pi Swarm</title>
+  <!-- INLINE_STYLES -->
+</head>
+<body>
+  <a class="skip-link" href="#panel-main">Skip to content</a>
+
+  <div id="app" class="panel-shell" data-active-tab="workers">
+    <header id="panel-header" class="panel-header"></header>
+
+    <main id="panel-main" class="panel-main" tabindex="-1">
+      <section id="view-workers" class="view-panel view-workers" role="tabpanel" aria-labelledby="tab-workers" data-view="workers"></section>
+
+      <section id="view-live" class="view-panel view-live" role="tabpanel" aria-labelledby="tab-live" data-view="live" hidden>
+        <div id="board-feed-root" class="board-feed-root">
+          <div class="ps-boot" data-boot-skeleton>
+            <div class="ps-boot-msg" aria-hidden="true"><span class="ps-boot-line"></span><span class="ps-boot-line"></span><span class="ps-boot-line"></span></div>
+            <div class="ps-boot-msg" aria-hidden="true"><span class="ps-boot-line"></span><span class="ps-boot-line"></span></div>
+            <div class="ps-boot-msg" aria-hidden="true"><span class="ps-boot-line"></span><span class="ps-boot-line"></span><span class="ps-boot-line"></span></div>
+            <p class="ps-boot-label" role="status">Loading swarm...</p>
+          </div>
+        </div>
+        <div id="board-composer-root" class="board-composer-root"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="worker-drawer-dialog" class="ps-dialog ps-drawer" closedby="any" aria-labelledby="worker-drawer-title"></dialog>
+  <dialog id="spawn-dialog" class="ps-dialog ps-modal" closedby="any" aria-labelledby="spawn-dialog-title"></dialog>
+  <dialog id="confirm-dialog" class="ps-dialog ps-confirm" closedby="any" aria-labelledby="confirm-dialog-title"></dialog>
+
+  <div id="toast-region" class="toast-region" popover="manual" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- INLINE_SCRIPT -->
+</body>
+</html>

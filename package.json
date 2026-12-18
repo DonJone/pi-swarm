@@ -1,0 +1,47 @@
+{
+  "name": "pi-swarm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Peer-to-peer multi-agent swarm plugin for Antigravity powered by pi CLI.",
+  "license": "MIT",
+  "author": "DonJone",
+  "homepage": "https://github.com/DonJone/pi-swarm#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DonJone/pi-swarm.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DonJone/pi-swarm/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-apps",
+    "antigravity",
+    "pi-cli",
+    "multi-agent",
+    "swarm",
+    "ai-agents",
+    "orchestration"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build:ui": "node scripts/build-panel.mjs",
+    "build:ui:dev": "node scripts/build-panel.mjs --dev",
+    "check:ui": "node scripts/build-panel.mjs --check",
+    "check:hygiene": "node scripts/check-hygiene.mjs",
+    "preview:ui": "node scripts/preview-panel.mjs",
+    "test": "node --test test/mentions.test.mjs test/board-store.test.mjs test/workspace.test.mjs test/hub-p2p.test.mjs test/config-security.test.mjs",
+    "test:panel": "node --test test/panel-mcp.test.mjs test/panel-ui.test.mjs",
+    "test:live": "PI_SWARM_LIVE=1 node --test test/live-pi-smoke.test.mjs",
+    "test:all": "npm test && npm run test:panel",
+    "check": "npm run check:hygiene && npm run check:ui && npm run test:all"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "esbuild": "^0.28.2",
+    "zod": "^4.6.7"
+  }
+}

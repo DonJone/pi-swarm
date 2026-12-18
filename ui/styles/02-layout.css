@@ -1,0 +1,89 @@
+/*
+ * Pi Swarm panel - shell layout.
+ * Narrow (< 760px): one tab panel at a time ([hidden] hides the other).
+ * Wide (>= 760px): Workers sidebar (300px) and Live board side by side.
+ */
+
+@layer layout {
+  .panel-shell { container-type: inline-size; container-name: panel; display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; background: var(--ps-bg); }
+
+  /* ---------- Header: one compact 44px row ---------- */
+  .panel-header { position: relative; z-index: 3; flex: none; height: var(--ps-header-h); border-bottom: 1px solid var(--ps-border-subtle); background: var(--ps-bg); }
+
+  .ps-header-row { display: flex; align-items: center; gap: var(--ps-space-2); height: 100%; min-width: 0; padding: 0 var(--ps-space-2) 0 var(--ps-space-3); }
+
+  .ps-brand { display: flex; flex: 1 1 auto; align-items: center; gap: var(--ps-space-2); min-width: 0; }
+
+  .ps-tabs { display: flex; flex: none; align-self: stretch; gap: 2px; }
+
+  .ps-header-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+
+  /* ---------- Main area ---------- */
+  .panel-main { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+
+  .panel-main:focus,
+  .panel-main:focus-visible { outline: none; }
+
+  .view-panel { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
+
+  .view-panel[hidden] { display: none; }
+
+  .view-workers { overflow-y: auto; overscroll-behavior: contain; background: var(--ps-bg); }
+
+  .view-live { position: relative; overflow: hidden; background: var(--ps-bg); }
+
+  .board-feed-root { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+
+  .board-composer-root { flex: none; }
+
+  .ps-board-stream {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-anchor: auto;
+    overscroll-behavior: contain;
+    padding: var(--ps-space-2) 0 var(--ps-space-4);
+  }
+
+  /* ---------- Wide split view ---------- */
+  @container panel (min-width: 760px) {
+    .panel-main { display: grid; grid-template-columns: var(--ps-sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+
+    .view-panel,
+    .view-panel[hidden] { display: flex; }
+
+    .view-workers { grid-column: 1; grid-row: 1; border-right: 1px solid var(--ps-border-subtle); background: var(--ps-bg-subtle); }
+
+    .view-live { grid-column: 2; grid-row: 1; }
+
+    /* Both panels are visible: the tablist and the roster strip would duplicate them. */
+    .ps-tabs,
+    .ps-roster-strip { display: none; }
+
+    .ps-header-row { padding-left: var(--ps-space-4); }
+  }
+
+  @container panel (max-width: 380px) {
+    .ps-header-row { gap: var(--ps-space-1); padding-left: var(--ps-space-2); }
+    .ps-live-label { display: none; }
+  }
+
+  /* Fallback for engines without container queries. */
+  @supports not (container-type: inline-size) {
+    @media (min-width: 760px) {
+      .panel-main { display: grid; grid-template-columns: var(--ps-sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+
+      .view-panel,
+      .view-panel[hidden] { display: flex; }
+
+      .view-workers { grid-column: 1; grid-row: 1; border-right: 1px solid var(--ps-border-subtle); background: var(--ps-bg-subtle); }
+
+      .view-live { grid-column: 2; grid-row: 1; }
+
+      .ps-tabs,
+      .ps-roster-strip { display: none; }
+    }
+  }
+}
