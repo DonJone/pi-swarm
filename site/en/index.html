@@ -181,9 +181,73 @@
           <p class="body-lg band-head-copy">A coordinator session spawns local pi CLI workers over one message board. Workers run in parallel, choose a workspace mode per task, and report status without polling. At scale, a FIFO turn-dispatch queue and a batched boot sequence keep a 52-agent, 3-tier hierarchy stable and responsive.</p>
         </div>
         <figure class="stage-figure" data-reveal>
-          <div class="stage-frame">
-            <img src="../assets/architecture.svg" alt="Diagram of the coordinator connected to a shared append-only board, which connects to peer workers using inherit, share, or branch workspaces" width="1920" height="1080" loading="lazy" decoding="async" />
+          <div class="arch-diagram" role="region" aria-label="Pi Swarm System Architecture">
+            <div class="arch-flow">
+              <div class="arch-col">
+                <article class="arch-node">
+                  <p class="arch-node-index">01</p>
+                  <h3 class="arch-node-title">MCP HOST</h3>
+                  <p class="arch-node-desc">Antigravity or any standard MCP client driving the swarm over stdio.</p>
+                  <div class="arch-meta">
+                    <span>stdio JSON-RPC 2.0</span>
+                    <span>tools &amp; resources</span>
+                  </div>
+                </article>
+                <article class="arch-node arch-node-sub">
+                  <p class="arch-node-index">05</p>
+                  <h3 class="arch-node-title">MCP APPS PANEL <span class="arch-badge">SHA-256 CSP</span></h3>
+                  <p class="arch-node-desc">Single-file inline bundle with delta snapshots and live board sync.</p>
+                  <div class="arch-meta">
+                    <span>dist/panel.html</span>
+                    <span>delta snapshot</span>
+                  </div>
+                </article>
+              </div>
+              <div class="arch-col">
+                <article class="arch-node arch-node-primary">
+                  <p class="arch-node-index">02</p>
+                  <h3 class="arch-node-title">SWARMHUB</h3>
+                  <p class="arch-node-desc">Owns worker lifecycle, hard caps, FIFO turn dispatch, and runtime metrics.</p>
+                  <dl class="arch-kv">
+                    <div><dt>PI_SWARM_MAX_WORKERS</dt><dd>64</dd></div>
+                    <div><dt>PI_SWARM_SPAWN_CONCURRENCY</dt><dd>8</dd></div>
+                    <div><dt>PI_SWARM_MAX_CONCURRENT_TURNS</dt><dd>FIFO</dd></div>
+                    <div><dt>status().metrics</dt><dd>turns / queued / peak</dd></div>
+                  </dl>
+                </article>
+              </div>
+              <div class="arch-col">
+                <article class="arch-node">
+                  <p class="arch-node-index">03</p>
+                  <h3 class="arch-node-title">BOARD.JSONL</h3>
+                  <p class="arch-node-desc">Append-only log for ordered seq posts and @mention wakes; rolls back on failure.</p>
+                  <div class="arch-meta">
+                    <span>append-only seq</span>
+                    <span>@mention wake</span>
+                    <span>rollback on fail</span>
+                  </div>
+                </article>
+                <article class="arch-node arch-node-sub">
+                  <p class="arch-node-index">IPC</p>
+                  <h3 class="arch-node-title">UNIX SOCKET <span class="arch-badge">0o600</span></h3>
+                  <p class="arch-node-desc">Local peer-to-peer bus with zero network hops.</p>
+                </article>
+              </div>
+              <div class="arch-col">
+                <article class="arch-node">
+                  <p class="arch-node-index">04</p>
+                  <h3 class="arch-node-title">PI --MODE RPC</h3>
+                  <p class="arch-node-desc">Local multi-process worker fleet with three workspace isolation modes.</p>
+                  <dl class="arch-modes">
+                    <div><dt>INHERIT</dt><dd>Shared repo cwd</dd></div>
+                    <div><dt>SHARE</dt><dd>Isolated Git worktree</dd></div>
+                    <div><dt>BRANCH</dt><dd>Isolated local clone</dd></div>
+                  </dl>
+                </article>
+              </div>
+            </div>
           </div>
+          <figcaption class="body-lg">Three-tier dispatch chain: the coordinator assigns work, 4 Chiefs split it by domain, and 12 Leads direct 36 Specialists. A FIFO turn queue and batched boot process keep scheduling predictable at 52-agent scale.</figcaption>
         </figure>
         <div class="telemetry-strip" data-reveal>
           <div class="telemetry-cell">

@@ -683,6 +683,218 @@ html[lang="zh-CN"] .display-lg {
   text-align: left;
 }
 
+/* Architecture Diagram Flow (native HTML/CSS) */
+.arch-diagram {
+  position: relative;
+  background-color: #070709;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+  padding: clamp(20px, 3vw, 32px);
+  overflow-x: hidden;
+}
+
+.arch-flow {
+  display: grid;
+  grid-template-columns: 1fr 1.28fr 1fr 1.05fr;
+  gap: 20px;
+  align-items: stretch;
+}
+
+@media (min-width: 1080px) {
+  .arch-col:not(:last-child) {
+    position: relative;
+  }
+
+  .arch-col:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: -20px;
+    width: 13px;
+    height: 13px;
+    transform: translate(50%, -50%) rotate(45deg);
+    border-top: 1px solid rgba(255, 255, 255, 0.28);
+    border-right: 1px solid rgba(255, 255, 255, 0.28);
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 1079px) {
+  .arch-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .arch-col:not(:last-child)::after {
+    display: none;
+  }
+}
+
+@media (max-width: 679px) {
+  .arch-flow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.arch-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.arch-node {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: rgba(12, 12, 15, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  min-width: 0;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.arch-node:hover {
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(20, 20, 24, 0.96);
+}
+
+.arch-node-primary {
+  border-color: rgba(255, 255, 255, 0.24);
+  border-top: 2px solid rgba(255, 255, 255, 0.72);
+}
+
+.arch-node-sub {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.arch-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.arch-step {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  color: #fff;
+  letter-spacing: 0.06em;
+}
+
+.arch-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.arch-badge {
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+
+.arch-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--color-ink-mute);
+}
+
+.arch-meta {
+  margin: auto 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arch-meta li code {
+  font-size: 11px;
+  padding: 3px 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.88);
+  word-break: break-word;
+}
+
+.arch-kv {
+  margin: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-kv div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
+}
+
+.arch-kv dt code {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.86);
+  word-break: break-all;
+}
+
+.arch-kv dd {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.arch-modes {
+  margin: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arch-mode {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.arch-mode strong {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: #fff;
+  letter-spacing: 0.06em;
+}
+
+.arch-mode span {
+  font-size: 11.5px;
+  color: var(--color-ink-mute);
+  text-align: right;
+}
+
 /* Specification Table */
 .spec-table-wrap {
   width: 100%;
@@ -1492,8 +1704,22 @@ code {
   .btn-ghost,
   .cmd-block,
   .deploy-panel,
-  .stage-frame {
+  .stage-frame,
+  .arch-node {
     border-width: 1.5px;
+  }
+
+  .arch-diagram {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+  }
+
+  .arch-node,
+  .arch-node-sub {
+    border-color: rgba(255, 255, 255, 0.5);
+  }
+
+  .arch-col:not(:last-child)::after {
+    border-color: rgba(255, 255, 255, 0.5);
   }
 
   a:focus-visible,
@@ -1588,5 +1814,32 @@ code {
   .faq-list,
   .changelog-list {
     break-inside: avoid;
+  }
+
+  .arch-diagram {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+
+  .arch-node {
+    background: #ffffff !important;
+    border-color: #000000 !important;
+    break-inside: avoid;
+  }
+
+  .arch-col:not(:last-child)::after {
+    display: none;
+  }
+
+  .arch-title,
+  .arch-step,
+  .arch-badge,
+  .arch-desc,
+  .arch-meta li code,
+  .arch-kv dt code,
+  .arch-kv dd,
+  .arch-mode strong,
+  .arch-mode span {
+    color: #000000 !important;
   }
 }
