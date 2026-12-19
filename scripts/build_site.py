@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 INITIAL_VISIBLE = 6
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
@@ -211,6 +213,46 @@ def sync_llms_txt(path: pathlib.Path, version: str) -> None:
         path.write_text(updated, encoding="utf-8")
 
 
+def validate_svgs(assets_dir: pathlib.Path) -> None:
+    """Raise if any *.svg under assets_dir is not well-formed XML."""
+    if not assets_dir.is_dir():
+        return
+    for svg_path in sorted(assets_dir.glob("*.svg")):
+        try:
+            ET.parse(svg_path)
+        except ET.ParseError as exc:
+            raise RuntimeError(f"{svg_path}: not well-formed XML ({exc})") from exc
+
+
+def file_hash8(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+
+
+def apply_cache_busting(out_dir: pathlib.Path) -> None:
+    """Append a content-hash ?v=<8-char-sha256> query to static CSS/JS/SVG refs."""
+    hashes: dict[str, str] = {}
+    for rel in ("styles.css", "site.js"):
+        p = out_dir / rel
+        if p.is_file():
+            hashes[rel] = file_hash8(p)
+    assets_dir = out_dir / "assets"
+    if assets_dir.is_dir():
+        for svg_path in sorted(assets_dir.glob("*.svg")):
+            hashes[f"assets/{svg_path.name}"] = file_hash8(svg_path)
+
+    if not hashes:
+        return
+
+    for html_path in (out_dir / "index.html", out_dir / "en" / "index.html"):
+        if not html_path.is_file():
+            continue
+        text = html_path.read_text(encoding="utf-8")
+        for rel, digest in hashes.items():
+            pattern = re.compile(r'((?:\.\./)?' + re.escape(rel) + r')(\?v=[^"\']*)?(["\'])')
+            text = pattern.sub(lambda m, d=digest: f"{m.group(1)}?v={d}{m.group(3)}", text)
+        html_path.write_text(text, encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build static site with injected version and vX.Y.Z changelog.")
     parser.add_argument("--repo-root", type=pathlib.Path, default=pathlib.Path.cwd())
@@ -226,10 +268,27 @@ def main(argv: list[str] | None = None) -> int:
     if out_dir == src_dir:
         print("error: --out-dir must not overwrite source site directory", file=sys.stderr)
         return 1
+    if not src_dir.is_dir():
+        print(f"error: source site directory not found: {src_dir}", file=sys.stderr)
+        return 1
+    if out_dir == repo_root:
+        print("error: --out-dir must not be the repo root", file=sys.stderr)
+        return 1
+
+    try:
+        validate_svgs(src_dir / "assets")
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
     if out_dir.exists():
         shutil.rmtree(out_dir)
-    shutil.copytree(src_dir, out_dir)
+    shutil.copytree(
+        src_dir,
+        out_dir,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "Thumbs.db"),
+    )
+    apply_cache_busting(out_dir)
 
     repo_url = args.repo_url.rstrip("/") or infer_repo_url(repo_root)
     releases = collect_releases(repo_root, repo_url, args.limit)

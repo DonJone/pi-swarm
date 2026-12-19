@@ -50,23 +50,51 @@
   }
 
   // Copy command buttons
-  document.querySelectorAll("[data-copy-target]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const target = document.getElementById(btn.getAttribute("data-copy-target") || "");
-      const text = target ? target.textContent.trim() : "";
-      if (!text || !navigator.clipboard) return;
-      try {
-        await navigator.clipboard.writeText(text);
-        const original = btn.getAttribute("data-label") || btn.textContent;
-        btn.textContent = btn.getAttribute("data-copied-label") || "COPIED";
-        window.setTimeout(() => {
-          btn.textContent = original;
-        }, 1600);
-      } catch {
-        // Ignore clipboard permission denial
-      }
+  const copyButtons = document.querySelectorAll("[data-copy-target]");
+  if (copyButtons.length > 0) {
+    const copyStatus = document.createElement("div");
+    copyStatus.setAttribute("aria-live", "polite");
+    copyStatus.setAttribute("role", "status");
+    Object.assign(copyStatus.style, {
+      position: "absolute",
+      width: "1px",
+      height: "1px",
+      padding: "0",
+      margin: "-1px",
+      overflow: "hidden",
+      clip: "rect(0,0,0,0)",
+      whiteSpace: "nowrap",
+      border: "0",
     });
-  });
+    document.body.appendChild(copyStatus);
+
+    const announceCopy = (message) => {
+      // Clear first so repeated identical messages still trigger a live-region announcement
+      copyStatus.textContent = "";
+      window.setTimeout(() => {
+        copyStatus.textContent = message;
+      }, 50);
+    };
+
+    copyButtons.forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.getAttribute("data-copy-target") || "");
+        const text = target ? target.textContent.trim() : "";
+        if (!text || !navigator.clipboard) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          const original = btn.getAttribute("data-label") || btn.textContent;
+          btn.textContent = btn.getAttribute("data-copied-label") || "COPIED";
+          announceCopy(isZh ? "已复制到剪贴板" : "Copied to clipboard");
+          window.setTimeout(() => {
+            btn.textContent = original;
+          }, 1600);
+        } catch {
+          announceCopy(isZh ? "复制失败，请手动复制" : "Copy failed, please copy manually");
+        }
+      });
+    });
+  }
 
   // Expand remaining build-time changelog entries
   const moreBtn = document.querySelector("[data-changelog-more]");

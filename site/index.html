@@ -41,7 +41,7 @@
         "name": "Pi Swarm",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "NODE.JS 22+ \u00b7 MCP",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "url": "https://donjone.github.io/pi-swarm/",
         "downloadUrl": "https://github.com/DonJone/pi-swarm/releases",
         "codeRepository": "https://github.com/DonJone/pi-swarm"
@@ -68,12 +68,17 @@
           {
             "@type": "Question",
             "name": "三种工作区模式有什么区别？",
-            "acceptedAnswer": { "@type": "Answer", "text": "inherit 共享同一工作目录，速度最快；share 基于 Git 工作树，适合多个 Worker 并发编辑同一仓库；branch 是完全独立的本地 Git 克隆，适合彻底隔离的工作。" }
+            "acceptedAnswer": { "@type": "Answer", "text": "inherit 直接共享主工作目录，无克隆开销，适合单 Worker 场景；share 基于 Git worktree 为每个 Worker 建立独立工作树但共享底层对象库，支持多个 Worker 并发编辑同一仓库而互不覆盖；branch 为每个 Worker 创建完全独立的本地 Git 克隆，彻底杜绝跨 Worker 文件污染，代价是磁盘占用与初始化耗时更高。" }
           },
           {
             "@type": "Question",
             "name": "如何选择 Worker 使用的模型？",
             "acceptedAnswer": { "@type": "Answer", "text": "可通过 PI_SWARM_DEFAULT_MODEL 环境变量设置默认模型；未设置时 Worker 使用 pi CLI 自身配置的默认模型，也可以为单个 Worker 指定 provider/model 形式的模型规格。" }
+          },
+          {
+            "@type": "Question",
+            "name": "Pi Swarm 如何保证运行时安全性？",
+            "acceptedAnswer": { "@type": "Answer", "text": "dist/panel.html 在构建期计算 SHA-256 哈希并写入 CSP，阻止加载被篡改的资源；跨进程通信使用权限为 0o600 的 Unix Socket，仅属主可读写；所有 Worker 工作区路径在创建时做前缀校验，强制限定在仓库或克隆目录内。该行为由 98 项测试覆盖，并包含验证 52 个并发 Agent 的 scale-52.test.mjs 专项套件。" }
           }
         ]
       }
@@ -90,6 +95,7 @@
       </a>
       <nav class="nav-links" aria-label="主导航">
         <a href="#overview">概览</a>
+        <a href="#architecture">架构</a>
         <a href="#specs">规格</a>
         <a href="#download">下载</a>
         <a href="#changelog">日志</a>
@@ -108,6 +114,7 @@
   <div id="mobile-drawer" class="mobile-drawer" inert>
     <nav aria-label="移动端导航">
       <a href="#overview">概览</a>
+      <a href="#architecture">架构</a>
       <a href="#specs">规格</a>
       <a href="#download">下载</a>
       <a href="#changelog">更新日志</a>
@@ -123,7 +130,7 @@
       </div>
       <div class="container hero-content">
         <div class="hero-stack">
-          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.1.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
+          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.2.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
           <h1 class="display-xxl hero-title">RUN LOCAL AI WORKERS AS A SWARM</h1>
           <p class="body-lg hero-lead">Pi Swarm 是点对点多代理编排插件，通过共享的仅追加消息板调度本地 pi CLI Worker，既可作为 Antigravity 插件侧边栏使用，也可作为独立 MCP 服务器接入其他 MCP 客户端。</p>
           <div class="hero-action">
@@ -152,14 +159,15 @@
         <div class="band-head" data-reveal>
           <div>
             <p class="micro-cap band-eyebrow">01 / OVERVIEW</p>
-            <h2 class="display-xl">核心体验</h2>
+            <h2 class="display-xl">运行时不变量与分层调度</h2>
           </div>
-          <p class="body-lg band-head-copy">协调者通过共享的仅追加消息板调度本地 pi CLI Worker；Worker 之间以 @ 提及互相唤醒、各自选择工作区隔离方式，协调者无需持续轮询即可掌握整体进度。</p>
+          <p class="body-lg band-head-copy">运行时由 4 个 Chief、12 个 Lead、36 个 Specialist 构成三层共 52 智能体架构；所有回合经由单一 FIFO 队列下发，并发回合数由 PI_SWARM_MAX_CONCURRENT_TURNS 严格限制。Worker 启动按 PI_SWARM_SPAWN_CONCURRENCY 批次并发引导，总数受 PI_SWARM_MAX_WORKERS 硬性上限约束，杜绝资源失控。唤醒失败时，last_read_seq 与 last_nudged_seq 会回滚至唤醒前的位置，确保消息既不丢失也不被重复处理；status().metrics 仅做增量式字段扩展，保证既有监控字段向后兼容。</p>
         </div>
         <figure class="stage-figure" data-reveal>
           <div class="stage-frame">
             <img src="assets/architecture.svg" alt="Pi Swarm 架构图：协调者、共享消息板与对等 Worker" width="1920" height="960" loading="lazy" decoding="async" />
           </div>
+          <figcaption class="body-lg">三层调度链路：Coordinator 统一下发任务 → 4 个 Chief 划分领域 → 12 个 Lead 协调 36 个 Specialist 执行；FIFO 回合队列与批量启动机制保证 52-Agent 规模下的调度可预测、可复现。</figcaption>
         </figure>
         <div class="telemetry-strip" data-reveal>
           <div class="telemetry-cell">
@@ -182,11 +190,59 @@
       </div>
     </section>
 
+    <section id="architecture" class="band band-soft">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">02 / ARCHITECTURE</p>
+            <h2 class="display-lg">52 智能体三层架构</h2>
+          </div>
+          <p class="body-lg band-head-copy">单个协调者会话可扩展为完整指挥链：4 个 Chief 统领 12 个 Lead，Lead 再统领 36 个 Specialist；无论层级深浅，所有智能体始终读写同一个共享的仅追加消息板。</p>
+        </div>
+        <div class="telemetry-strip" data-reveal>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">04</span>
+            <span class="telemetry-label">个 CHIEF 总监</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">12</span>
+            <span class="telemetry-label">个 LEAD 组长</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">36</span>
+            <span class="telemetry-label">个 SPECIALIST 专员</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">52</span>
+            <span class="telemetry-label">智能体总容量上限</span>
+          </div>
+        </div>
+        <div class="deploy-grid" data-reveal>
+          <div class="deploy-panel">
+            <h3>回合调度</h3>
+            <p>回合从单一 FIFO 队列中派发。PI_SWARM_MAX_CONCURRENT_TURNS 限制同时运行的回合数量，确保大规模层级架构不会压垮宿主机。</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>批量启动</h3>
+            <p>Worker 按批次启动，而非一次性全部拉起。PI_SWARM_SPAWN_CONCURRENCY 设定批次大小；PI_SWARM_MAX_WORKERS 对单个 swarm 中可存在的 Worker 总数设置硬性上限。</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>唤醒失败回滚</h3>
+            <p>若唤醒 Worker 失败，其 last_read_seq 与 last_nudged_seq 会被回滚，使下一次 @ 提及能够重试唤醒，而不会被静默跳过。</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>增量式状态指标</h3>
+            <p>status() 工具调用现在返回额外的指标字段。既有字段保持不变，现有集成无需修改即可继续正常工作。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="specs" class="band band-soft">
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">02 / SPECIFICATIONS</p>
+            <p class="micro-cap band-eyebrow">03 / SPECIFICATIONS</p>
             <h2 class="display-lg">技术规格</h2>
           </div>
         </div>
@@ -207,11 +263,19 @@
               </tr>
               <tr>
                 <th scope="row">工作区模式</th>
-                <td>inherit / share / branch</td>
+                <td>inherit（共享主工作目录，零克隆开销）/ share（Git worktree，多 Worker 并发读写同一仓库且互不覆盖）/ branch（完全隔离的本地 Git 克隆，杜绝跨 Worker 文件污染）</td>
               </tr>
               <tr>
                 <th scope="row">思考层级</th>
                 <td>off – max</td>
+              </tr>
+              <tr>
+                <th scope="row">安全边界</th>
+                <td>dist/panel.html 构建期 SHA-256 哈希写入 CSP / Unix IPC Socket 0o600 权限仅属主可读写 / Worker 工作区路径强制限定于仓库或克隆目录内</td>
+              </tr>
+              <tr>
+                <th scope="row">测试覆盖</th>
+                <td>98 项单元与集成测试 + 52-Agent 规模专项套件 test/scale-52.test.mjs</td>
               </tr>
               <tr>
                 <th scope="row">协议</th>
@@ -227,13 +291,13 @@
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">03 / INSTALL</p>
+            <p class="micro-cap band-eyebrow">04 / INSTALL</p>
             <h2 class="display-lg">下载与构建</h2>
           </div>
         </div>
         <div class="deploy-cta-row" data-reveal>
           <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
-            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.1.0</span>)</span>
+            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.2.0</span>)</span>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
               <path d="M3 8h10M9 4l4 4-4 4" />
             </svg>
@@ -271,7 +335,7 @@
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">04 / CHANGELOG</p>
+            <p class="micro-cap band-eyebrow">05 / CHANGELOG</p>
             <h2 id="changelog-heading" class="display-lg">更新日志</h2>
           </div>
         </div>
@@ -293,7 +357,7 @@
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">05 / FAQ</p>
+            <p class="micro-cap band-eyebrow">06 / FAQ</p>
             <h2 id="faq-heading" class="display-lg">常见问题</h2>
           </div>
         </div>
@@ -335,7 +399,7 @@
               <span class="faq-toggle" aria-hidden="true"></span>
             </summary>
             <div class="faq-answer">
-              <p>inherit 共享同一工作目录，速度最快；share 基于 Git 工作树，适合多个 Worker 并发编辑同一仓库；branch 是完全独立的本地 Git 克隆，适合彻底隔离的工作。</p>
+              <p>inherit 直接共享主工作目录，无克隆开销，适合单 Worker 场景；share 基于 Git worktree 为每个 Worker 建立独立工作树但共享底层对象库，支持多个 Worker 并发编辑同一仓库而互不覆盖；branch 为每个 Worker 创建完全独立的本地 Git 克隆，彻底杜绝跨 Worker 文件污染，代价是磁盘占用与初始化耗时更高。</p>
             </div>
           </details>
           <details class="faq-item">
@@ -346,6 +410,16 @@
             </summary>
             <div class="faq-answer">
               <p>可通过 PI_SWARM_DEFAULT_MODEL 环境变量设置默认模型；未设置时 Worker 使用 pi CLI 自身配置的默认模型，也可以为单个 Worker 指定 provider/model 形式的模型规格。</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">06</span>
+              <span>Pi Swarm 如何保证运行时安全性？</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>dist/panel.html 在构建期计算 SHA-256 哈希并写入 CSP，阻止加载被篡改的资源；跨进程通信使用权限为 0o600 的 Unix Socket，仅属主可读写；所有 Worker 工作区路径在创建时做前缀校验，强制限定在仓库或克隆目录内，禁止越界访问。该行为由 98 项测试覆盖，并包含验证 52 个并发 Agent 的 scale-52.test.mjs 专项套件。</p>
             </div>
           </details>
         </div>

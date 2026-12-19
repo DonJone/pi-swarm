@@ -41,7 +41,7 @@
         "name": "Pi Swarm",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "NODE.JS 22+ \u00b7 MCP",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "url": "https://donjone.github.io/pi-swarm/en/",
         "downloadUrl": "https://github.com/DonJone/pi-swarm/releases",
         "codeRepository": "https://github.com/DonJone/pi-swarm"
@@ -88,6 +88,14 @@
               "@type": "Answer",
               "text": "Yes. Pi Swarm runs as a plain stdio MCP server, so it works with any MCP-compatible client, including Claude Desktop and Cursor."
             }
+          },
+          {
+            "@type": "Question",
+            "name": "How large can one swarm grow?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A single swarm can run a 3-tier hierarchy of up to 52 agents: 4 Chiefs, 12 Leads, and 36 Specialists. A hard PI_SWARM_MAX_WORKERS cap and batched, concurrency-limited boot keep large swarms stable to start."
+            }
           }
         ]
       }
@@ -104,6 +112,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#overview">OVERVIEW</a>
+        <a href="#architecture">ARCHITECTURE</a>
         <a href="#specs">SPECS</a>
         <a href="#download">INSTALL</a>
         <a href="#changelog">CHANGELOG</a>
@@ -122,6 +131,7 @@
   <div id="mobile-drawer" class="mobile-drawer" inert>
     <nav aria-label="Mobile navigation">
       <a href="#overview">OVERVIEW</a>
+      <a href="#architecture">ARCHITECTURE</a>
       <a href="#specs">SPECIFICATIONS</a>
       <a href="#download">INSTALL</a>
       <a href="#changelog">CHANGELOG</a>
@@ -137,9 +147,9 @@
       </div>
       <div class="container hero-content">
         <div class="hero-stack">
-          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.1.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
+          <p class="micro-cap hero-eyebrow">PI-SWARM <span data-latest-version data-version-prefix="V">V0.2.0</span> &middot; NODE.JS 22+ &middot; MCP</p>
           <h1 class="display-xxl hero-title">RUN LOCAL AI WORKERS AS A SWARM</h1>
-          <p class="body-lg hero-lead">Pi Swarm lets a coordinator spawn and manage local pi CLI workers. Workers share one message board and post updates with @mention routing.</p>
+          <p class="body-lg hero-lead">Pi Swarm lets a coordinator spawn and manage local pi CLI workers. Workers share one message board and post updates with @mention routing. A single swarm scales to a 3-tier, 52-agent hierarchy with FIFO turn dispatch and a hard worker cap.</p>
           <div class="hero-action">
             <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
               <span>DOWNLOAD NOW</span>
@@ -168,7 +178,7 @@
             <p class="micro-cap band-eyebrow">01 / OVERVIEW</p>
             <h2 class="display-xl">CORE EXPERIENCE</h2>
           </div>
-          <p class="body-lg band-head-copy">A coordinator session spawns local pi CLI workers over one message board. Workers run in parallel, choose a workspace mode per task, and report status without polling.</p>
+          <p class="body-lg band-head-copy">A coordinator session spawns local pi CLI workers over one message board. Workers run in parallel, choose a workspace mode per task, and report status without polling. At scale, a FIFO turn-dispatch queue and a batched boot sequence keep a 52-agent, 3-tier hierarchy stable and responsive.</p>
         </div>
         <figure class="stage-figure" data-reveal>
           <div class="stage-frame">
@@ -196,11 +206,59 @@
       </div>
     </section>
 
-    <section id="specs" class="band band-soft">
+    <section id="architecture" class="band band-soft">
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">02 / SPECIFICATIONS</p>
+            <p class="micro-cap band-eyebrow">02 / ARCHITECTURE</p>
+            <h2 class="display-lg">52-AGENT, 3-TIER HIERARCHY</h2>
+          </div>
+          <p class="body-lg band-head-copy">One coordinator session can grow into a full chain of command: 4 Chiefs supervise 12 Leads, which in turn supervise 36 Specialists. Every agent still reads and posts on the same shared, append-only message board.</p>
+        </div>
+        <div class="telemetry-strip" data-reveal>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">04</span>
+            <span class="telemetry-label">CHIEFS</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">12</span>
+            <span class="telemetry-label">LEADS</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">36</span>
+            <span class="telemetry-label">SPECIALISTS</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-value">52</span>
+            <span class="telemetry-label">AGENTS, TOTAL CAPACITY</span>
+          </div>
+        </div>
+        <div class="deploy-grid" data-reveal>
+          <div class="deploy-panel">
+            <h3>TURN DISPATCH</h3>
+            <p>Turns are served from a FIFO queue. <code>PI_SWARM_MAX_CONCURRENT_TURNS</code> caps how many agent turns run at once, so a large hierarchy cannot overrun the host.</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>BATCHED BOOT</h3>
+            <p>Workers spawn in batches instead of all at once. <code>PI_SWARM_SPAWN_CONCURRENCY</code> sets the batch size; <code>PI_SWARM_MAX_WORKERS</code> sets a hard cap on how many workers can exist in one swarm.</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>WAKE FAILURE ROLLBACK</h3>
+            <p>If waking a worker fails, its <code>last_read_seq</code> and <code>last_nudged_seq</code> are rolled back, so the next @mention retries the wake instead of silently skipping it.</p>
+          </div>
+          <div class="deploy-panel">
+            <h3>ADDITIVE STATUS METRICS</h3>
+            <p>The <code>status()</code> tool call now returns additional metrics fields. Existing fields are unchanged, so current integrations keep working without modification.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="specs" class="band band-night">
+      <div class="container">
+        <div class="band-head" data-reveal>
+          <div>
+            <p class="micro-cap band-eyebrow">03 / SPECIFICATIONS</p>
             <h2 class="display-lg">SPECIFICATIONS</h2>
           </div>
         </div>
@@ -220,12 +278,40 @@
                 <td><code>pi --mode rpc</code></td>
               </tr>
               <tr>
+                <th scope="row">Agent hierarchy</th>
+                <td>3 tiers: 4 Chiefs / 12 Leads / 36 Specialists (52 agents max)</td>
+              </tr>
+              <tr>
+                <th scope="row">Turn dispatch</th>
+                <td>FIFO queue, capped by <code>PI_SWARM_MAX_CONCURRENT_TURNS</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Boot sequence</th>
+                <td>Batched spawn via <code>PI_SWARM_SPAWN_CONCURRENCY</code>, hard cap via <code>PI_SWARM_MAX_WORKERS</code></td>
+              </tr>
+              <tr>
                 <th scope="row">Workspace modes</th>
-                <td>inherit, share, branch</td>
+                <td>inherit (shared directory, no Git) &middot; share (Git worktree per worker) &middot; branch (isolated local clone)</td>
+              </tr>
+              <tr>
+                <th scope="row">Workspace isolation</th>
+                <td>Every worker is confined to its configured workspace path</td>
+              </tr>
+              <tr>
+                <th scope="row">Side panel CSP</th>
+                <td>Build-time SHA-256 Content-Security-Policy injected into <code>dist/panel.html</code></td>
+              </tr>
+              <tr>
+                <th scope="row">IPC transport</th>
+                <td>Unix domain socket, created with <code>0o600</code> permissions</td>
               </tr>
               <tr>
                 <th scope="row">Thinking tiers</th>
                 <td>off, minimal, low, medium, high, xhigh, max</td>
+              </tr>
+              <tr>
+                <th scope="row">Test coverage</th>
+                <td>98 tests, including a dedicated 52-agent scale suite (<code>test/scale-52.test.mjs</code>)</td>
               </tr>
               <tr>
                 <th scope="row">License</th>
@@ -237,17 +323,17 @@
       </div>
     </section>
 
-    <section id="download" class="band band-night">
+    <section id="download" class="band band-soft">
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">03 / INSTALL</p>
+            <p class="micro-cap band-eyebrow">04 / INSTALL</p>
             <h2 class="display-lg">INSTALL</h2>
           </div>
         </div>
         <div class="deploy-cta-row" data-reveal>
           <a class="btn-ghost" href="https://github.com/DonJone/pi-swarm/releases" rel="noopener" data-latest-release-link>
-            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.1.0</span>)</span>
+            <span>GITHUB RELEASES (<span data-latest-version data-version-prefix="V">V0.2.0</span>)</span>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
               <path d="M3 8h10M9 4l4 4-4 4" />
             </svg>
@@ -281,11 +367,11 @@
       </div>
     </section>
 
-    <section id="changelog" class="band band-soft" aria-labelledby="changelog-heading">
+    <section id="changelog" class="band band-night" aria-labelledby="changelog-heading">
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">04 / CHANGELOG</p>
+            <p class="micro-cap band-eyebrow">05 / CHANGELOG</p>
             <h2 id="changelog-heading" class="display-lg">RELEASE HISTORY</h2>
           </div>
         </div>
@@ -303,11 +389,11 @@
       </div>
     </section>
 
-    <section id="faq" class="band band-night" aria-labelledby="faq-heading">
+    <section id="faq" class="band band-soft" aria-labelledby="faq-heading">
       <div class="container">
         <div class="band-head" data-reveal>
           <div>
-            <p class="micro-cap band-eyebrow">05 / FAQ</p>
+            <p class="micro-cap band-eyebrow">06 / FAQ</p>
             <h2 id="faq-heading" class="display-lg">FAQ</h2>
           </div>
         </div>
@@ -360,6 +446,16 @@
             </summary>
             <div class="faq-answer">
               <p>Yes. Pi Swarm runs as a plain stdio MCP server, so it works with any MCP-compatible client, including Claude Desktop and Cursor.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>
+              <span class="faq-num">06</span>
+              <span>How large can one swarm grow?</span>
+              <span class="faq-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="faq-answer">
+              <p>A single swarm can run a 3-tier hierarchy of up to 52 agents: 4 Chiefs, 12 Leads, and 36 Specialists. A hard <code>PI_SWARM_MAX_WORKERS</code> cap and a batched, concurrency-limited boot sequence keep large swarms stable to start, and a FIFO turn-dispatch queue keeps them stable while running.</p>
             </div>
           </details>
         </div>
