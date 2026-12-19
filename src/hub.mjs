@@ -40,6 +40,22 @@ function resolveThinkingTier(envVar, fallback) {
   return fallback;
 }
 
+/** Parse a positive-integer env var, falling back when unset/invalid. */
+function positiveIntEnv(envVar, fallback) {
+  const raw = process.env[envVar];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+/** Parse a non-negative-integer env var, falling back when unset/invalid. */
+function nonNegativeIntEnv(envVar, fallback) {
+  const raw = process.env[envVar];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
 function shortSwarmSlug(swarmId) {
   return swarmId.replace(/^sw-/, '').slice(-10);
 }
@@ -77,6 +93,11 @@ export class SwarmHub {
     this.requestTimeoutMs = requestTimeoutMs;
     this.abortGraceMs = abortGraceMs;
     this.socketPath = null;
+    // Hard cap on total non-killed workers per swarm; batch size for parallel worker boot;
+    // optional FIFO cap on concurrently-running worker turns (0 = unlimited).
+    this.maxWorkers = positiveIntEnv('PI_SWARM_MAX_WORKERS', 64);
+    this.spawnConcurrency = positiveIntEnv('PI_SWARM_SPAWN_CONCURRENCY', 8);
+    this.maxConcurrentTurns = nonNegativeIntEnv('PI_SWARM_MAX_CONCURRENT_TURNS', 0);
 
     /** @type {Map<string, { store: SwarmStore, workers: Map<string, PiWorker>, pendingWake: Map<string, number>, pendingModelSwitch: Map<string, { model: string, reason: string | null }>, waiters: Set<object> }>} */
     this.swarms = new Map();
@@ -116,6 +137,15 @@ export class SwarmHub {
       cancelNotified: new Set(),
       pendingModelSwitch: new Map(),
       waiters: new Set(),
+      // FIFO turn-dispatch state for PI_SWARM_MAX_CONCURRENT_TURNS and additive status() metrics.
+      activeTurns: 0,
+      turnQueue: [],
+      metrics: {
+        turns_completed: 0,
+        turns_failed: 0,
+        turns_timed_out: 0,
+        peak_concurrent_turns: 0,
+      },
     };
   }
 
@@ -759,6 +789,13 @@ export class SwarmHub {
       validatedNames.add(check.normalized);
     }
 
+    const activeCount = this.#swarmWorkerCounts(runtime).active;
+    if (activeCount + specs.length > this.maxWorkers) {
+      throw new Error(
+        `Cannot add ${specs.length} worker(s): active=${activeCount} + requested=${specs.length} would exceed PI_SWARM_MAX_WORKERS cap of ${this.maxWorkers}.`,
+      );
+    }
+
     // Provision workspaces and append briefs in deterministic order, then start processes in parallel.
     const prepared = [];
     try {
@@ -801,17 +838,15 @@ export class SwarmHub {
       throw err;
     }
 
-    const results = await Promise.allSettled(
-      prepared.map(({ spec, provisioned, postEntry }) =>
-        this.#bootPreparedWorker({
-          runtime,
-          parentCwd: parentMember.cwd,
-          workerName: spec.name,
-          provisioned,
-          postEntry,
-          forkFromSession: spec.forkFromSession,
-        }),
-      ),
+    const results = await this.#settleInBatches(prepared, this.spawnConcurrency, ({ spec, provisioned, postEntry }) =>
+      this.#bootPreparedWorker({
+        runtime,
+        parentCwd: parentMember.cwd,
+        workerName: spec.name,
+        provisioned,
+        postEntry,
+        forkFromSession: spec.forkFromSession,
+      }),
     );
 
     const firstFailure = results.find((r) => r.status === 'rejected');
@@ -848,6 +883,20 @@ export class SwarmHub {
 
     const spawned = results.map((r) => r.value);
     return specs.length > 1 ? { swarm_id: store.swarmId, workers: spawned } : spawned[0];
+  }
+
+  /** Run `mapFn` over `items` in sequential batches of `batchSize`, Promise.allSettled per batch, preserving order. */
+  async #settleInBatches(items, batchSize, mapFn) {
+    const size = Number.isInteger(batchSize) && batchSize > 0 ? batchSize : items.length;
+    const results = new Array(items.length);
+    for (let start = 0; start < items.length; start += size) {
+      const chunk = items.slice(start, start + size);
+      const chunkResults = await Promise.allSettled(chunk.map((item, i) => mapFn(item, start + i)));
+      for (let i = 0; i < chunkResults.length; i++) {
+        results[start + i] = chunkResults[i];
+      }
+    }
+    return results;
   }
 
   async #bootPreparedWorker({ runtime, parentCwd, workerName, provisioned, postEntry, forkFromSession }) {
@@ -954,6 +1003,25 @@ export class SwarmHub {
     return worker;
   }
 
+  /** Acquire a turn-dispatch slot, queuing FIFO when PI_SWARM_MAX_CONCURRENT_TURNS (>0) is saturated. */
+  async #acquireTurnSlot(runtime) {
+    const cap = this.maxConcurrentTurns;
+    if (cap > 0 && runtime.activeTurns >= cap) {
+      await new Promise((resolve) => runtime.turnQueue.push(resolve));
+    }
+    runtime.activeTurns += 1;
+    if (runtime.activeTurns > runtime.metrics.peak_concurrent_turns) {
+      runtime.metrics.peak_concurrent_turns = runtime.activeTurns;
+    }
+  }
+
+  /** Release a turn-dispatch slot and wake the next FIFO-queued waiter, if any. */
+  #releaseTurnSlot(runtime) {
+    runtime.activeTurns = Math.max(0, runtime.activeTurns - 1);
+    const next = runtime.turnQueue.shift();
+    if (next) next();
+  }
+
   async #deliverWakePrompt(runtime, workerName, { isInitial = false, initialPost = null } = {}) {
     const { store, workers, pendingWake } = runtime;
     const member = store.state.members[workerName];
@@ -1003,18 +1071,30 @@ export class SwarmHub {
     // New prompt: allow exactly one cancellation notice for it.
     runtime.cancelNotified?.delete(workerName);
 
+    const prevLastReadSeq = member.last_read_seq || 0;
+    const prevLastNudgedSeq = member.last_nudged_seq || 0;
+
     store.updateMember(workerName, {
       status: 'working',
       last_nudged_seq: maxSeq,
-      last_read_seq: Math.max(member.last_read_seq || 0, maxSeq),
+      last_read_seq: Math.max(prevLastReadSeq, maxSeq),
       activity: isInitial ? 'starting' : 'processing update',
     });
 
+    await this.#acquireTurnSlot(runtime);
     try {
       await worker.prompt(promptText);
+      runtime.metrics.turns_completed += 1;
     } catch (err) {
+      // Failed/timed-out wake: restore prior read/nudge markers so unread messages are never
+      // silently dropped -- the next settle/mention will see them as unread again.
+      const curForRestore = store.state.members[workerName];
+      if (curForRestore && curForRestore.status !== 'killed') {
+        store.updateMember(workerName, { last_read_seq: prevLastReadSeq, last_nudged_seq: prevLastNudgedSeq });
+      }
       if (err?.timedOut || err?.retryBlocked || err?.cancelReason) {
         // Single attempt, zero retries: never replay the wake.
+        runtime.metrics.turns_timed_out += 1;
         pendingWake.delete(workerName);
         const cur = store.state.members[workerName];
         if (cur && cur.status !== 'killed') {
@@ -1024,8 +1104,11 @@ export class SwarmHub {
         this.#notifyWaiters(runtime);
         return;
       }
+      runtime.metrics.turns_failed += 1;
       store.updateMember(workerName, { status: worker.alive ? 'waiting' : 'stopped', activity: null });
       this.#emitSystem(runtime, `@${member.parent || COORDINATOR} [SYSTEM] Prompt to @${workerName} failed: ${err.message}`);
+    } finally {
+      this.#releaseTurnSlot(runtime);
     }
   }
 
@@ -1311,6 +1394,7 @@ export class SwarmHub {
         default_model: DEFAULT_MODEL,
         head_seq: 0,
         members: [],
+        metrics: { turns_completed: 0, turns_failed: 0, turns_timed_out: 0, queued_wakes: 0, peak_concurrent_turns: 0 },
       };
     }
 
@@ -1355,6 +1439,13 @@ export class SwarmHub {
       ...(store.state.owner_session ? { owner_session: store.state.owner_session } : {}),
       head_seq: store.headSeq,
       members,
+      metrics: {
+        turns_completed: runtime.metrics.turns_completed,
+        turns_failed: runtime.metrics.turns_failed,
+        turns_timed_out: runtime.metrics.turns_timed_out,
+        queued_wakes: runtime.pendingWake.size,
+        peak_concurrent_turns: runtime.metrics.peak_concurrent_turns,
+      },
     };
   }
 

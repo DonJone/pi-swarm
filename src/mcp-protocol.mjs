@@ -242,13 +242,43 @@ export class McpStdioServer extends EventEmitter {
           return;
         case 'tools/call': {
           const toolName = req.params?.name;
-          const args = req.params?.arguments ?? {};
+          const argsProvided = req.params?.arguments;
           const entry = this.tools.get(toolName);
           if (!entry) {
             if (!isNotification) {
               this.#sendError(req.id, MCP_ERROR_CODES.INVALID_PARAMS, `Unknown tool: ${toolName}`);
             }
             return;
+          }
+          // Tool-level argument problems are reported as a normal tools/call result with
+          // isError:true (matching how handlers themselves report validation failures),
+          // not as a top-level JSON-RPC error - tools/call always returns a result here.
+          if (argsProvided !== undefined && !isPlainObject(argsProvided)) {
+            if (!isNotification) {
+              this.#sendResult(req.id, {
+                content: [{ type: 'text', text: 'Error: Invalid params: arguments must be an object' }],
+                isError: true,
+              });
+            }
+            return;
+          }
+          const args = argsProvided ?? {};
+          const requiredArgs = entry.definition?.inputSchema?.required;
+          if (Array.isArray(requiredArgs)) {
+            const missing = requiredArgs.filter(
+              (key) => !(typeof key === 'string' && Object.prototype.hasOwnProperty.call(args, key)),
+            );
+            if (missing.length > 0) {
+              if (!isNotification) {
+                this.#sendResult(req.id, {
+                  content: [
+                    { type: 'text', text: `Error: Invalid params: missing required argument(s): ${missing.join(', ')}` },
+                  ],
+                  isError: true,
+                });
+              }
+              return;
+            }
           }
           const controller = new AbortController();
           if (!isNotification) {

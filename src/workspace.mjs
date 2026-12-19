@@ -48,12 +48,21 @@ export function inspectRepo(dir) {
 /**
  * Provision a worker workspace according to mode ("inherit" | "share" | "branch").
  */
-export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branchName }) {
+export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branchName, workspacesDir }) {
   if (!WORKSPACE_MODES.includes(mode)) {
     throw new Error(`Invalid workspace mode "${mode}". Use "inherit", "share", or "branch".`);
   }
   if (mode === 'inherit') {
     return { workspace: 'inherit', cwd: parentCwd, branch: null };
+  }
+
+  // Confinement check, matching removeWorkspace()'s guarantee. Optional here
+  // for backward compatibility with callers that don't yet thread a
+  // workspacesDir through (e.g. a targetPath derived from untrusted input
+  // would otherwise have no guard on the create path at all); pass
+  // workspacesDir whenever it's available to close that gap.
+  if (workspacesDir) {
+    assertWithinWorkspacesDir(targetPath, workspacesDir, 'create');
   }
 
   const repo = inspectRepo(parentCwd);
@@ -70,11 +79,23 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
   if (existsSync(targetPath)) {
     throw new Error(`Workspace path already exists: ${targetPath}`);
   }
+
+  // Pre-check branch collision with a clear, actionable error instead of
+  // letting git fail mid-operation (worktree add / clone+checkout) and
+  // potentially leaving partial state behind.
+  const branchCheck = runGit(parentCwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branchName}`]);
+  if (branchCheck.ok) {
+    throw new Error(
+      `Branch "${branchName}" already exists in "${parentCwd}"; choose a different worker/branch name.`,
+    );
+  }
+
   mkdirSync(dirname(targetPath), { recursive: true });
 
   if (mode === 'share') {
     const res = runGit(parentCwd, ['worktree', 'add', '-b', branchName, targetPath, 'HEAD']);
     if (!res.ok) {
+      if (existsSync(targetPath)) rmSync(targetPath, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${res.stderr.trim() || res.stdout.trim()}`);
     }
     return { workspace: 'share', cwd: targetPath, branch: branchName };
@@ -88,6 +109,7 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
   const sourceHeadSha = repo.head;
   const cloneRes = runGit(dirname(targetPath), ['clone', '--local', '--no-hardlinks', parentCwd, targetPath]);
   if (!cloneRes.ok) {
+    if (existsSync(targetPath)) rmSync(targetPath, { recursive: true, force: true });
     throw new Error(`git clone failed: ${cloneRes.stderr.trim() || cloneRes.stdout.trim()}`);
   }
   const coRes = runGit(targetPath, ['checkout', '-b', branchName, sourceHeadSha]);
@@ -104,16 +126,16 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
  * Throws a clear error instead of silently refusing, so callers cannot
  * mistake a rejected deletion for a no-op.
  */
-function assertWithinWorkspacesDir(cwd, workspacesDir) {
+function assertWithinWorkspacesDir(path, workspacesDir, action = 'access') {
   if (!workspacesDir) {
-    throw new Error('removeWorkspace requires "workspacesDir" to verify the workspace path is safe to delete.');
+    throw new Error(`"workspacesDir" is required to verify the workspace path is safe to ${action}.`);
   }
   const resolvedRoot = resolve(workspacesDir);
-  const resolvedCwd = resolve(cwd);
-  const rel = relative(resolvedRoot, resolvedCwd);
+  const resolvedPath = resolve(path);
+  const rel = relative(resolvedRoot, resolvedPath);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
     throw new Error(
-      `Refusing to remove workspace "${cwd}": it is outside the managed workspaces directory "${workspacesDir}".`,
+      `Refusing to ${action} workspace "${path}": it is outside the managed workspaces directory "${workspacesDir}".`,
     );
   }
 }
@@ -127,7 +149,7 @@ export function removeWorkspace({ workspace, parentCwd, cwd, branch, workspacesD
     return { removed: false };
   }
 
-  assertWithinWorkspacesDir(cwd, workspacesDir);
+  assertWithinWorkspacesDir(cwd, workspacesDir, 'remove');
 
   if (workspace === 'branch') {
     if (existsSync(cwd)) {

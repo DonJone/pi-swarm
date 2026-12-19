@@ -49,18 +49,26 @@ export function stripMarkdownCode(src) {
     .replace(/(`+)(?!`)(?:(?!\1)[^\n])+\1/g, ' ');
 }
 
-// Explicit escalation markers: [BLOCKED] or line starting with optional @mentions then BLOCKED: / BLOCKED - / standalone BLOCKED.
-const BLOCKED_TAG_RE = /\[\s*blocked\s*\]/i;
-const BLOCKED_PREFIX_RE = /^\s*(?:@[a-z0-9][a-z0-9_-]{0,23}[,:;]?\s+)*blocked(?:\s*[:\-—!]|(?:\s*$))/im;
+// Explicit escalation markers only: a line (optionally prefixed by @mentions) that STARTS with
+// `[BLOCKED]` or the bare word BLOCKED. This intentionally does NOT match [BLOCKED]/BLOCKED
+// appearing mid-sentence (e.g. "Will post DONE or [BLOCKED] once complete", "... or BLOCKED"),
+// which are instructional/conditional mentions, not real escalations.
+const MENTION_PREFIX_SRC = '(?:@[a-z0-9][a-z0-9_-]{0,23}[,:;]?\\s+)*';
+const BLOCKED_LINE_RE = new RegExp(
+  `^\\s*${MENTION_PREFIX_SRC}(?:\\[\\s*blocked\\s*\\]|blocked(?:\\s*[:\\-—!]|\\s*$))`,
+  'im',
+);
 
 /**
  * Return true when a board post explicitly signals a BLOCKED escalation (ignoring Markdown code blocks/spans).
+ * Only matches when [BLOCKED]/BLOCKED starts a line (optionally after @mentions) - not mid-sentence
+ * instructional/conditional uses like "or [BLOCKED]".
  * @param {string} text
  * @returns {boolean}
  */
 export function isBlockedMessage(text) {
   const src = typeof text === 'string' ? stripMarkdownCode(text) : '';
-  return BLOCKED_TAG_RE.test(src) || BLOCKED_PREFIX_RE.test(src);
+  return BLOCKED_LINE_RE.test(src);
 }
 
 /**

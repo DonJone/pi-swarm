@@ -182,6 +182,8 @@ export class PiWorker extends EventEmitter {
     this.activity = null;
     this.activeTools = new Map();
     this.anonToolSeq = 0;
+    // Bounded diagnostic counter for malformed JSONL lines from the pi subprocess (never throws).
+    this.malformedJsonlCount = 0;
 
     this.requestTimeoutMs =
       positiveInt(requestTimeoutMs) ?? positiveInt(process.env.PI_SWARM_REQUEST_TIMEOUT_MS) ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -431,7 +433,10 @@ export class PiWorker extends EventEmitter {
     let record;
     try {
       record = JSON.parse(line);
-    } catch {
+    } catch (err) {
+      this.malformedJsonlCount += 1;
+      const note = `[malformed_jsonl #${this.malformedJsonlCount}] ${String(err?.message || err).slice(0, 200)}: ${line.slice(0, 200)}\n`;
+      this.stderrTail = (this.stderrTail + note).slice(-MAX_STDERR_CHARS);
       return;
     }
 
