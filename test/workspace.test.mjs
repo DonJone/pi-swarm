@@ -94,3 +94,45 @@ test('workspace modes: inherit, share (git worktree), branch (isolated clone), a
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('createWorkspace rejects a branchName that already exists in parentCwd with a clear collision error', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pi-swarm-ws-collide-'));
+  const repoDir = join(root, 'repo');
+  mkdirSync(repoDir, { recursive: true });
+
+  try {
+    git(repoDir, ['init', '-b', 'main']);
+    writeFileSync(join(repoDir, 'base.txt'), 'hello\n', 'utf8');
+    git(repoDir, ['add', '-A']);
+    git(repoDir, ['commit', '-m', 'init']);
+    // Pre-create a branch that a worker's targeted branchName would collide with.
+    git(repoDir, ['branch', 'pi-swarm/test/taken']);
+
+    assert.throws(
+      () =>
+        createWorkspace({
+          mode: 'share',
+          parentCwd: repoDir,
+          targetPath: join(root, 'ws', 'taken-share'),
+          branchName: 'pi-swarm/test/taken',
+        }),
+      /already exists/i,
+    );
+    assert.throws(
+      () =>
+        createWorkspace({
+          mode: 'branch',
+          parentCwd: repoDir,
+          targetPath: join(root, 'ws', 'taken-branch'),
+          branchName: 'pi-swarm/test/taken',
+        }),
+      /already exists/i,
+    );
+
+    // The collision check runs before any filesystem mutation: neither target path was created.
+    assert.equal(existsSync(join(root, 'ws', 'taken-share')), false);
+    assert.equal(existsSync(join(root, 'ws', 'taken-branch')), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -598,6 +598,40 @@ test('swarm_ui_models, add, and kill work with the mock pi binary', async () => 
   });
 });
 
+test('swarm_ui_kill rejects empty and ambiguous args', async () => {
+  await withHarness(async ({ client }) => {
+    await uiError(client, 'swarm_ui_kill', {}, /"name" or "all": true is required/);
+    await uiError(client, 'swarm_ui_kill', { all: true, name: 'helper' }, /Specify either "all": true or "name"/);
+  });
+});
+
+test('swarm_ui_model rejects missing name, rejects missing model/thinking, and succeeds on a valid switch', async () => {
+  await withHarness(async ({ client }) => {
+    await uiError(client, 'swarm_ui_model', { model: 'acme/coder-fast' }, /name/);
+    await uiError(client, 'swarm_ui_model', { name: 'helper', model: '' }, /At least one of "model" or "thinking"/);
+
+    await ui(client, 'swarm_ui_add', { name: 'helper', brief: 'Say hello and wait.', workspace: 'inherit' });
+    await waitFor(async () => {
+      const s = await ui(client, 'swarm_ui_snapshot', {});
+      const helper = s.members.find((m) => m.name === 'helper');
+      return helper && helper.status !== 'working' ? helper : null;
+    });
+
+    const switched = await ui(client, 'swarm_ui_model', { name: 'helper', model: 'acme/coder-fast' });
+    assert.equal(switched.name, 'helper');
+  });
+});
+
+test('tools/call rejects a tool invocation missing a required argument with isError: true', async () => {
+  await withHarness(async ({ client }) => {
+    const result = await callTool(client, 'swarm_ui_add', { name: 'helper' });
+    assert.equal(result.isError, true);
+    const text = result.content.map((c) => c.text || '').join('\n');
+    assert.match(text, /missing required argument/);
+    assert.match(text, /brief/);
+  });
+});
+
 test('buildPanelSnapshot hides historical stored swarms and returns only the active swarm', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'pi-swarm-panel-history-'));
   try {

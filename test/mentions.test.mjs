@@ -67,3 +67,17 @@ test('isBlockedMessage detects explicit BLOCKED markers without false positives'
   assert.equal(isBlockedMessage('@coordinator Use `[BLOCKED]` only when stuck'), false);
   assert.equal(isBlockedMessage('@coordinator\n```\n[BLOCKED] example\n```\nDONE'), false);
 });
+
+test('isBlockedMessage: regression - prose mentioning the marker and inline-code mentions stay non-blocking', () => {
+  // Prose that merely mentions the marker as a future possibility must not trigger it.
+  assert.equal(isBlockedMessage('Will post DONE or [BLOCKED] once complete'), false);
+  assert.equal(isBlockedMessage('@coordinator Will post DONE or [BLOCKED] once complete'), false);
+
+  // Inline code fencing the marker itself must not trigger it, standalone or inside a sentence.
+  assert.equal(isBlockedMessage('`[BLOCKED]`'), false);
+  assert.equal(isBlockedMessage('Use `[BLOCKED]` only when stuck, otherwise post DONE.'), false);
+
+  // Genuine leading markers, with or without a mention prefix, must still trigger it.
+  assert.equal(isBlockedMessage('[BLOCKED] need API contract'), true);
+  assert.equal(isBlockedMessage('@coordinator [BLOCKED] need API contract'), true);
+});

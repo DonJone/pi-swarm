@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,9 @@ import { SwarmHub } from '../src/hub.mjs';
 import { IpcServer } from '../src/ipc-server.mjs';
 import { parseMentions } from '../src/mentions.mjs';
 import { createWorkspace, removeWorkspace } from '../src/workspace.mjs';
+import { toFileUri } from '../ui/src/bridge/mcp-client.js';
+
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MOCK_PI = join(__dirname, 'mock-pi.mjs');
@@ -120,6 +123,31 @@ test('removeWorkspace rejects a cwd outside workspacesDir (path traversal protec
   }
 });
 
+test('createWorkspace rejects a targetPath outside workspacesDir (path traversal protection)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pi-swarm-ws-create-sec-'));
+  try {
+    const workspacesDir = join(root, 'workspaces', 'sw-test');
+    mkdirSync(workspacesDir, { recursive: true });
+    const outsideTarget = join(root, 'outside-target');
+
+    assert.throws(
+      () =>
+        createWorkspace({
+          mode: 'branch',
+          parentCwd: root,
+          targetPath: outsideTarget,
+          branchName: 'evil',
+          workspacesDir,
+        }),
+      /outside|workspacesDir|not allowed/i,
+      'createWorkspace must refuse to provision a targetPath outside workspacesDir.',
+    );
+    assert.equal(existsSync(outsideTarget), false, 'No workspace must be created outside workspacesDir.');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('createWorkspace: inherit succeeds on a non-Git directory; share and branch fail with a clear error', () => {
   const root = mkdtempSync(join(tmpdir(), 'pi-swarm-nongit-'));
   try {
@@ -206,5 +234,45 @@ test(
       await ipc.close();
       rmSync(longDataDir, { recursive: true, force: true });
     }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Panel bridge: toFileUri baseDir containment
+// ---------------------------------------------------------------------------
+
+test('toFileUri rejects ".." traversal that resolves outside baseDir', () => {
+  const baseDir = '/repo/workspace';
+  assert.equal(
+    toFileUri('../../etc/passwd', baseDir),
+    null,
+    'A relative path escaping baseDir via ".." must return null, not a URI outside baseDir.',
+  );
+  assert.equal(
+    toFileUri('../sibling/secret.txt', baseDir),
+    null,
+    'A relative path landing just outside baseDir must also return null.',
+  );
+  // Sanity: a path that stays within baseDir still resolves normally.
+  assert.equal(toFileUri('src/file.js', baseDir), 'file:///repo/workspace/src/file.js');
+});
+
+// ---------------------------------------------------------------------------
+// Panel bundle: Content-Security-Policy hardening
+// ---------------------------------------------------------------------------
+
+test(
+  'dist/panel.html ships a strict Content-Security-Policy meta tag (hashed script-src, locked-down sinks)',
+  { skip: !existsSync(join(repoRoot, 'dist', 'panel.html')) },
+  () => {
+    const html = readFileSync(join(repoRoot, 'dist', 'panel.html'), 'utf8');
+    const match = html.match(/<meta http-equiv="Content-Security-Policy"[^>]*>/i);
+    assert.ok(match, 'dist/panel.html must contain a Content-Security-Policy meta tag.');
+    const csp = match[0];
+    assert.match(csp, /script-src 'sha256-/, 'script-src must be a build-time hash, not unsafe-inline.');
+    assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/, 'script-src must not allow unsafe-inline.');
+    assert.match(csp, /object-src 'none'/, 'object-src must be locked to none.');
+    assert.match(csp, /base-uri 'none'/, 'base-uri must be locked to none.');
+    assert.match(csp, /form-action 'none'/, 'form-action must be locked to none.');
   },
 );

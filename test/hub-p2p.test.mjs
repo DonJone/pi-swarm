@@ -717,6 +717,71 @@ test('Multi-session without session_id: distinct inline title on same repo creat
   });
 });
 
+test('killWorker and switchModel reject non-owner/outsider requests with a clear permission error', async () => {
+  await withHub(async ({ dataDir, hub }) => {
+    await hub.handleAction({ action: 'add', name: 'owner', brief: 'IDLE_ONLY', repoRoot: dataDir });
+    await hub.handleAction({ requester: 'owner', action: 'add', name: 'helper', brief: 'IDLE_ONLY' });
+    await hub.handleAction({ action: 'add', name: 'outsider', brief: 'IDLE_ONLY' });
+
+    await assert.rejects(
+      hub.handleAction({ requester: 'outsider', action: 'kill', name: 'helper' }),
+      /Permission denied/,
+    );
+    await assert.rejects(
+      hub.handleAction({ requester: 'outsider', action: 'model', name: 'helper', model: 'openai/gpt-5' }),
+      /Permission denied/,
+    );
+    assert.equal(hub.getStatus().members.find((m) => m.name === 'helper').status, 'waiting');
+
+    // The parent (owner) that added it may still kill it.
+    await hub.handleAction({ requester: 'owner', action: 'kill', name: 'helper' });
+    assert.equal(hub.getStatus().members.find((m) => m.name === 'helper').status, 'killed');
+  });
+});
+
+test('addWorker rejects a request that would exceed PI_SWARM_MAX_WORKERS, even starting from zero active workers', async () => {
+  await withHub(async ({ dataDir, hub }) => {
+    hub.maxWorkers = 2;
+
+    await hub.handleAction({ action: 'add', name: 'w1', brief: 'IDLE_ONLY', repoRoot: dataDir });
+    await hub.handleAction({ action: 'add', name: 'w2', brief: 'IDLE_ONLY' });
+
+    await assert.rejects(
+      hub.handleAction({ action: 'add', name: 'w3', brief: 'IDLE_ONLY' }),
+      /PI_SWARM_MAX_WORKERS cap of 2/,
+    );
+    assert.equal(hub.getStatus().members.some((m) => m.name === 'w3'), false);
+
+    await hub.handleAction({ action: 'kill', name: 'w1' });
+    await hub.handleAction({ action: 'kill', name: 'w2' });
+
+    // A single batch request that alone exceeds the cap is rejected even though active=0.
+    await assert.rejects(
+      hub.handleAction({ action: 'add', name: 'batch', brief: 'IDLE_ONLY', n: 3 }),
+      /PI_SWARM_MAX_WORKERS cap of 2/,
+    );
+    assert.equal(hub.getStatus().members.some((m) => m.name.startsWith('batch-')), false);
+  });
+});
+
+test('PI_SWARM_MAX_CONCURRENT_TURNS caps peak_concurrent_turns and every dispatched turn still completes', async () => {
+  await withHub(async ({ dataDir, hub }) => {
+    hub.maxConcurrentTurns = 2;
+
+    await hub.handleAction({ action: 'add', name: 'batch', brief: 'IDLE_ONLY', n: 5, repoRoot: dataDir });
+    await hub.waitForEvent({ mode: 'all_idle', timeoutSeconds: 5 });
+
+    const status = hub.getStatus();
+    assert.equal(status.metrics.turns_completed, 5, 'all 5 initial wakes complete despite the concurrency cap');
+    assert.equal(status.metrics.turns_failed, 0);
+    assert.ok(
+      status.metrics.peak_concurrent_turns <= 2,
+      `peak_concurrent_turns (${status.metrics.peak_concurrent_turns}) must never exceed the PI_SWARM_MAX_CONCURRENT_TURNS cap of 2`,
+    );
+    assert.ok(status.metrics.peak_concurrent_turns >= 1);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 180s single-attempt timeout + zero-retry contract (shrunk to 250ms for tests).
 // ---------------------------------------------------------------------------
@@ -786,4 +851,74 @@ test('Long tool: MOCK_LONG_TOOL pauses the timer during tool execution and finis
 
 test('Default per-request timeout is 180s to accommodate buffered long tool calls', () => {
   assert.equal(DEFAULT_REQUEST_TIMEOUT_MS, 180_000);
+});
+
+test('Timeout: a request-level RPC timeout on the prompt call restores last_read_seq/last_nudged_seq so the unread message is not lost', async () => {
+  // This exercises the catch block around `await worker.prompt(...)` inside #deliverWakePrompt
+  // directly: the mock binary below acks startup commands but never acks (or responds to) the
+  // 'prompt' RPC itself, forcing PiWorker's own sendCommand timeout (distinct from the
+  // longer-running stall watchdog exercised by the MOCK_HANG_SILENTLY tests above).
+  const dataDir = mkdtempSync(join(tmpdir(), 'pi-swarm-hub-seq-'));
+  const neverAckBin = join(dataDir, 'never-ack-pi.mjs');
+  writeFileSync(
+    neverAckBin,
+    [
+      '#!/usr/bin/env node',
+      "import { StringDecoder } from 'node:string_decoder';",
+      "function send(obj) { process.stdout.write(JSON.stringify(obj) + '\\n', 'utf8'); }",
+      "const decoder = new StringDecoder('utf8');",
+      "let buf = '';",
+      "process.stdin.on('data', (chunk) => {",
+      '  buf += decoder.write(chunk);',
+      '  while (true) {',
+      "    const nl = buf.indexOf('\\n');",
+      '    if (nl === -1) break;',
+      '    let line = buf.slice(0, nl);',
+      '    buf = buf.slice(nl + 1);',
+      "    if (line.endsWith('\\r')) line = line.slice(0, -1);",
+      '    if (!line.trim()) continue;',
+      '    const cmd = JSON.parse(line);',
+      "    if (cmd.type === 'get_state') {",
+      "      send({ id: cmd.id, type: 'response', command: 'get_state', success: true, data: { isStreaming: false, sessionId: 'sess-neverack', sessionFile: null } });",
+      "    } else if (cmd.type === 'set_auto_retry') {",
+      "      send({ id: cmd.id, type: 'response', command: 'set_auto_retry', success: true });",
+      '    }',
+      "    // Deliberately never respond to 'prompt' (or anything else), forcing an RPC-level timeout.",
+      '  }',
+      '});',
+      "process.stdin.on('end', () => process.exit(0));",
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+
+  const hub = new SwarmHub({ dataDir, piBinary: neverAckBin, requestTimeoutMs: 200, abortGraceMs: 150 });
+  const ipc = new IpcServer(dataDir, hub);
+  const socketPath = await ipc.start();
+  hub.setSocketPath(socketPath);
+  try {
+    await hub.handleAction({ action: 'title', title: 'Seq Preservation', repoRoot: dataDir });
+    const runtime = hub.swarms.get(hub.activeSwarmId);
+    const seqBeforeAdd = runtime.store.headSeq;
+
+    await hub.handleAction({ action: 'add', name: 'hang', brief: 'never acked, must time out', repoRoot: dataDir });
+
+    const member = runtime.store.state.members.hang;
+    assert.equal(
+      member.last_read_seq,
+      seqBeforeAdd,
+      'last_read_seq must be restored to its pre-wake value after the prompt RPC itself times out',
+    );
+    assert.equal(
+      member.last_nudged_seq,
+      seqBeforeAdd,
+      'last_nudged_seq must be restored to its pre-wake value after the prompt RPC itself times out',
+    );
+    assert.equal(runtime.metrics.turns_timed_out, 1);
+    assert.equal(cancelNotices(hub, 'hang').length, 1, 'exactly one cancellation notice for the timed-out prompt RPC');
+  } finally {
+    await hub.shutdown();
+    await ipc.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
 });

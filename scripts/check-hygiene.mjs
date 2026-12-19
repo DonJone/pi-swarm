@@ -46,6 +46,7 @@ const TEXT_EXTENSIONS = new Set([
   '.css',
   '.svg',
   '.txt',
+  '.py',
 ]);
 const EXTENSIONLESS_TEXT_FILES = new Set(['LICENSE', '.gitignore', '.editorconfig']);
 
