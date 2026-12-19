@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#000000" />
   <title>404 Not Found - PI-SWARM</title>
   <meta name="robots" content="noindex" />
+  <link rel="alternate" hreflang="zh-CN" href="https://donjone.github.io/pi-swarm/" />
+  <link rel="alternate" hreflang="en" href="https://donjone.github.io/pi-swarm/en/" />
+  <link rel="alternate" hreflang="x-default" href="https://donjone.github.io/pi-swarm/" />
   <link rel="icon" type="image/png" href="/pi-swarm/assets/favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,13 +35,22 @@
       <div class="not-found-stack">
         <p class="micro-cap hero-eyebrow">SIGNAL LOST // HTTP 404</p>
         <h1 class="display-xxl">404 — PAGE NOT FOUND</h1>
-        <p class="body-lg">请求的页面不存在或已迁移。请返回首页或前往 GitHub Releases 获取最新版本。</p>
-        <a class="btn-ghost" href="/pi-swarm/">
-          <span>返回首页</span>
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-            <path d="M3 8h10M9 4l4 4-4 4" />
-          </svg>
-        </a>
+        <p class="body-lg" lang="zh-CN">请求的页面不存在或已迁移。请返回首页或前往 GitHub Releases 获取最新版本。</p>
+        <p class="body-lg" lang="en">The page you requested does not exist or has moved. Return to the homepage, or check the English site below.</p>
+        <div class="not-found-actions">
+          <a class="btn-ghost" href="/pi-swarm/">
+            <span lang="zh-CN">返回首页</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" />
+            </svg>
+          </a>
+          <a class="btn-ghost" href="/pi-swarm/en/">
+            <span lang="en">Go to English site</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" />
+            </svg>
+          </a>
+        </div>
       </div>
     </div>
   </main>

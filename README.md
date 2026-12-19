@@ -69,6 +69,9 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for all CLI flags and environ
 | `PI_SWARM_PI_BIN` (alias `PI_BINARY`) | Path or executable name for the `pi` CLI | `pi` |
 | `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout, in milliseconds | `180000` |
 | `PI_SWARM_ABORT_GRACE_MS` | Grace period after abort before force-kill, in milliseconds | `5000` |
+| `PI_SWARM_MAX_WORKERS` | Upper bound on active workers per swarm | `64` |
+| `PI_SWARM_SPAWN_CONCURRENCY` | Chunk size for batched worker boot | `8` |
+| `PI_SWARM_MAX_CONCURRENT_TURNS` | Max concurrent worker turns (FIFO queue); `0` is unlimited | `0` (unlimited) |
 | `PI_SWARM_DATA_DIR` | Fallback data directory when `--data-dir` is omitted | see [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | `PI_SWARM_PANEL_HTML` | Optional path to a custom panel HTML bundle | `dist/panel.html` |
 | `--data-dir <path>` | CLI flag: persistent state directory | see [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
@@ -115,6 +118,8 @@ npm run test:panel     # panel UI and MCP tests
 npm run test:all       # all of the above
 npm run check          # hygiene check, UI freshness check, and full test suite
 ```
+
+`test/scale-52.test.mjs` is a deterministic stress test that spins up a 52-agent, 3-tier swarm (using the mock `pi` binary, no real API calls) to exercise `PI_SWARM_MAX_WORKERS`, `PI_SWARM_SPAWN_CONCURRENCY`, and `PI_SWARM_MAX_CONCURRENT_TURNS` together under load. Run it directly with `node --test test/scale-52.test.mjs`, or as part of `npm test`.
 
 `dist/panel.html` is a prebuilt, single-file UI bundle tracked in Git, so plugin users need no build step. If you change files under `ui/`, run `npm run build:ui` and commit the updated `dist/panel.html`. Continuous integration verifies freshness with `npm run check:ui`.
 

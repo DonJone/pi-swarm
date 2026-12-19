@@ -177,19 +177,19 @@
         </figure>
         <div class="telemetry-strip" data-reveal>
           <div class="telemetry-cell">
-            <span class="telemetry-value">4</span>
+            <span class="telemetry-value">04</span>
             <span class="telemetry-label">WORKER STATES</span>
           </div>
           <div class="telemetry-cell">
-            <span class="telemetry-value">3</span>
+            <span class="telemetry-value">03</span>
             <span class="telemetry-label">WORKSPACE MODES</span>
           </div>
           <div class="telemetry-cell">
-            <span class="telemetry-value">5</span>
+            <span class="telemetry-value">05</span>
             <span class="telemetry-label">MCP TOOLS</span>
           </div>
           <div class="telemetry-cell">
-            <span class="telemetry-value">1</span>
+            <span class="telemetry-value">01</span>
             <span class="telemetry-label">SHARED BOARD</span>
           </div>
         </div>
@@ -257,26 +257,24 @@
         <div class="deploy-grid" data-reveal>
           <div class="deploy-panel">
             <h3>QUICK INSTALL</h3>
-            <p>Clone the repository and install dependencies:</p>
+            <p>Clone the repository and link it as an Antigravity plugin:</p>
             <div class="cmd-block">
               <div class="cmd-header">
                 <span class="cmd-label">SHELL</span>
                 <button class="copy-btn" type="button" data-copy-target="cmd-install-en" data-label="COPY" data-copied-label="COPIED">COPY</button>
               </div>
-              <pre role="region" aria-label="Install command" tabindex="0"><code id="cmd-install-en">git clone https://github.com/DonJone/pi-swarm.git
-cd pi-swarm
-npm install</code></pre>
+              <pre role="region" aria-label="Install command" tabindex="0"><code id="cmd-install-en">git clone https://github.com/DonJone/pi-swarm.git && ln -s "$(pwd)/pi-swarm" ~/.gemini/config/plugins/pi-swarm</code></pre>
             </div>
           </div>
           <div class="deploy-panel">
-            <h3>ANTIGRAVITY PLUGIN</h3>
-            <p>Link the cloned folder as an Antigravity plugin:</p>
+            <h3>BUILD FROM SOURCE</h3>
+            <p>Install dependencies and build the side panel UI:</p>
             <div class="cmd-block">
               <div class="cmd-header">
                 <span class="cmd-label">SHELL</span>
                 <button class="copy-btn" type="button" data-copy-target="cmd-build-en" data-label="COPY" data-copied-label="COPIED">COPY</button>
               </div>
-              <pre role="region" aria-label="Antigravity plugin link command" tabindex="0"><code id="cmd-build-en">ln -s &lt;path/to/pi-swarm&gt; ~/.gemini/config/plugins/pi-swarm</code></pre>
+              <pre role="region" aria-label="Build from source command" tabindex="0"><code id="cmd-build-en">npm install && npm run build:ui</code></pre>
             </div>
           </div>
         </div>
