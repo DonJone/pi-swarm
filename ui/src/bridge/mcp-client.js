@@ -220,6 +220,35 @@ export function parseToolResult(toolName, result) {
  * Strips a trailing `:line` or `:line:col` suffix.
  * Returns `null` when the path cannot become a valid URI.
  */
+/** Resolve `.`/`..` segments of an absolute, slash-normalized path into {prefix, segments}. Does not go above the root. */
+function resolveAbsoluteSegments(absPath) {
+  let prefix = '';
+  let rest = absPath;
+  const drive = /^([a-z]):\//i.exec(absPath);
+  if (drive) {
+    prefix = `/${drive[1].toUpperCase()}:`;
+    rest = absPath.slice(2);
+  } else if (absPath.startsWith('//')) {
+    // UNC path: //server/share/dir -> file://server/share/dir
+    const parts = absPath.slice(2).split('/');
+    const host = parts.shift();
+    if (!host) return null;
+    prefix = `//${encodeURIComponent(host)}`;
+    rest = `/${parts.join('/')}`;
+  }
+
+  const out = [];
+  for (const seg of rest.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      out.pop();
+      continue;
+    }
+    out.push(seg);
+  }
+  return { prefix, segments: out };
+}
+
 export function toFileUri(filePath, baseDir = '') {
   if (typeof filePath !== 'string') return null;
   let p = filePath.trim();
@@ -240,41 +269,36 @@ export function toFileUri(filePath, baseDir = '') {
   if (p.startsWith('~')) return null;
 
   const isAbsolute = (value) => value.startsWith('/') || /^[a-z]:\//i.test(value);
+  let baseResolved = null;
   if (!isAbsolute(p)) {
     if (typeof baseDir !== 'string' || !baseDir.trim()) return null;
     const base = baseDir.trim().replace(/\\/g, '/').replace(/\/+$/, '');
     if (!isAbsolute(base)) return null;
+    baseResolved = resolveAbsoluteSegments(base);
     p = `${base}/${p}`;
+  } else if (typeof baseDir === 'string' && baseDir.trim()) {
+    const base = baseDir.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (isAbsolute(base)) baseResolved = resolveAbsoluteSegments(base);
   }
 
-  let prefix = '';
-  let rest = p;
-  const drive = /^([a-z]):\//i.exec(p);
-  if (drive) {
-    prefix = `/${drive[1].toUpperCase()}:`;
-    rest = p.slice(2);
-  } else if (p.startsWith('//')) {
-    // UNC path: //server/share/dir -> file://server/share/dir
-    const parts = p.slice(2).split('/');
-    const host = parts.shift();
-    if (!host) return null;
-    prefix = `//${encodeURIComponent(host)}`;
-    rest = `/${parts.join('/')}`;
-  }
-
-  // Resolve `.` and `..` segments. Do not go above the root.
-  const out = [];
-  for (const seg of rest.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') {
-      out.pop();
-      continue;
-    }
-    out.push(encodeURIComponent(seg));
-  }
+  const resolved = resolveAbsoluteSegments(p);
+  if (!resolved) return null;
+  const { prefix, segments: out } = resolved;
   if (out.length === 0) return null;
 
-  const pathPart = `${prefix}/${out.join('/')}`;
+  // Explicit post-normalization containment check: when a baseDir was supplied
+  // and resolves to an absolute path, the final resolved path must stay within
+  // it (same drive/host prefix, and baseDir's segments are a literal prefix).
+  if (baseResolved) {
+    const sameDrive = prefix.toLowerCase() === baseResolved.prefix.toLowerCase();
+    const withinBase =
+      sameDrive &&
+      baseResolved.segments.length <= out.length &&
+      baseResolved.segments.every((seg, i) => seg === out[i]);
+    if (!withinBase) return null;
+  }
+
+  const pathPart = `${prefix}/${out.map((seg) => encodeURIComponent(seg)).join('/')}`;
   const uri = prefix.startsWith('//') ? `file:${pathPart}` : `file://${pathPart}`;
   try {
     return new URL(uri).protocol === 'file:' ? uri : null;

@@ -30,6 +30,7 @@ const OUT_PATH = path.join(REPO_ROOT, 'dist', 'panel.html');
 const MAX_BYTES = 10 * 1024 * 1024;
 const STYLE_MARKER = '<!-- INLINE_STYLES -->';
 const SCRIPT_MARKER = '<!-- INLINE_SCRIPT -->';
+const CSP_MARKER = '<!-- INLINE_CSP -->';
 const LOG_PREFIX = '[build-panel]';
 
 const KNOWN_FLAGS = new Set(['--dev', '--watch', '--check', '--help', '-h']);
@@ -315,6 +316,18 @@ async function buildOnce(esbuild, jsOptions, context, { write = true } = {}) {
 
   let html = injectAtMarker(template, STYLE_MARKER, `<style>${style}</style>`);
   html = injectAtMarker(html, SCRIPT_MARKER, `<script>${script}</script>`);
+
+  const cspContent = [
+    "default-src 'none'",
+    "style-src 'unsafe-inline'",
+    `script-src ${sha256Source(script)}`,
+    'img-src data:',
+    'font-src data:',
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+  html = injectAtMarker(html, CSP_MARKER, `<meta http-equiv="Content-Security-Policy" content="${cspContent}">`);
 
   const bytes = Buffer.byteLength(html, 'utf8');
   if (bytes === 0) throw new Error('Output HTML is empty.');

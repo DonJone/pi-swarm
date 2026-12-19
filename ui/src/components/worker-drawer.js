@@ -4,7 +4,7 @@
  * Contract: ui/CONTRACT.md sections 2, 3 and 4.5.
  * DOM is built with createElement, textContent and renderSafeMessageBody.
  */
-import { openAccessibleDialog, closeAccessibleDialog } from '../utils/a11y.js';
+import { openAccessibleDialog, closeAccessibleDialog, announce } from '../utils/a11y.js';
 import * as fmt from '../utils/format.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -67,7 +67,7 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
 
   /* Head */
   const badge = el('span', { class: 'ps-badge' });
-  const title = el('h2', { id: 'worker-drawer-title', class: 'ps-dialog-title' });
+  const title = el('h2', { id: 'worker-drawer-title', class: 'ps-dialog-title', tabindex: '-1' });
   const closeBtn = el('button', { type: 'button', class: 'ps-icon-btn', 'aria-label': 'Close', title: 'Close', autofocus: true }, [svgIcon('close')]);
   closeBtn.addEventListener('click', () => close());
   const head = el('header', { class: 'ps-dialog-head' }, [el('div', { class: 'ps-drawer-heading' }, [badge, title]), closeBtn]);
@@ -178,11 +178,14 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
     form.setAttribute('aria-busy', 'true');
     try {
       await actions.switchModel(name, model, reasonInput.value.trim() || undefined);
+      announce(`${name} model changed to ${shortModel(model)}.`);
       setModelFormOpen(false);
       changeBtn.focus();
     } catch (err) {
-      modelError.textContent = errorText(err);
+      const msg = errorText(err);
+      modelError.textContent = msg;
       modelError.hidden = false;
+      announce(`Failed to change model for ${name}: ${msg}`, 'assertive');
     } finally {
       applyBtn.disabled = false;
       form.removeAttribute('aria-busy');
@@ -303,8 +306,10 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
     killBtn.disabled = true;
     try {
       await actions.killWorker(name);
-    } catch {
-      /* main.js reports the error with a toast */
+      announce(`${name} killed.`);
+    } catch (err) {
+      /* main.js also reports the error with a toast */
+      announce(`Failed to kill ${name}: ${errorText(err)}`, 'assertive');
     } finally {
       killBtn.disabled = false;
     }
@@ -322,6 +327,7 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
   function open(memberName) {
     if (!memberName) return;
     const name = String(memberName);
+    const switchingWhileOpen = dialogEl.open && name !== currentName;
     if (name !== currentName) {
       setModelFormOpen(false);
       postsSig = '';
@@ -331,6 +337,10 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
     body.scrollTop = 0;
     if (!dispose || !dialogEl.open) {
       dispose = openAccessibleDialog(dialogEl, { onClose: handleClosed });
+    } else if (switchingWhileOpen) {
+      // Switching target while the dialog stays open (e.g. clicking another
+      // @mention) must not leave focus on the now-hidden post link.
+      title.focus({ preventScroll: true });
     }
   }
 

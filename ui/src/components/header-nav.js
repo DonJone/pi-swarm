@@ -5,7 +5,7 @@
  * One compact row: brand (current swarm title + live status), two tabs,
  * and two icon actions. DOM is built with createElement and textContent only.
  */
-import { setupRovingTabindex } from '../utils/a11y.js';
+import { setupRovingTabindex, announce } from '../utils/a11y.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -149,7 +149,8 @@ export function mountHeaderNav(container, { store, actions }) {
     refreshBtn.classList.add('is-busy');
     Promise.resolve()
       .then(() => actions.refresh())
-      .catch(() => {})
+      .then(() => announce('Refreshed.'))
+      .catch((err) => announce(`Refresh failed${err && err.message ? `: ${err.message}` : '.'}`, 'assertive'))
       .finally(() => refreshBtn.classList.remove('is-busy'));
   });
 

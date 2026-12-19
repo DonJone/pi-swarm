@@ -343,16 +343,21 @@ export function registerPanelTools(mcp, hub) {
       reason: { type: 'string', description: 'Why the model is switched.' },
     },
     ['model'],
-    (a) =>
-      hub.handleAction({
+    (a) => {
+      const name = requireText(a.name, 'name', 64);
+      const model = optString(a.model, 200);
+      const thinking = optString(a.thinking, 32);
+      if (!model && !thinking) throw new Error('At least one of "model" or "thinking" is required.');
+      return hub.handleAction({
         swarmId: swarmIdArg(a.swarm_id),
         requester: COORDINATOR,
         action: 'model',
-        name: optString(a.name, 64),
-        model: requireText(a.model, 'model', 200),
-        thinking: optString(a.thinking, 32),
+        name,
+        model: model || undefined,
+        thinking: thinking || undefined,
         reason: optString(a.reason, 1000),
-      }),
+      });
+    },
   );
 
   appTool(
@@ -364,14 +369,19 @@ export function registerPanelTools(mcp, hub) {
       all: { type: 'boolean', description: 'Kill all active workers.' },
     },
     [],
-    (a) =>
-      hub.handleAction({
+    (a) => {
+      const name = optString(a.name, 64);
+      const all = a.all === true;
+      if (all && name) throw new Error('Specify either "all": true or "name", not both.');
+      if (!all && !name) throw new Error('"name" or "all": true is required.');
+      return hub.handleAction({
         swarmId: swarmIdArg(a.swarm_id),
         requester: COORDINATOR,
         action: 'kill',
-        name: optString(a.name, 64),
-        all: a.all === true,
-      }),
+        name,
+        all,
+      });
+    },
   );
 
   appTool(

@@ -31,6 +31,9 @@ const PANEL_CSP = [
   'img-src data: blob:',
   'font-src data:',
   'media-src data: blob:',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
 ].join('; ');
 const WORKSPACES = ['inherit', 'share', 'branch'];
 const RESERVED = new Set(['coordinator', 'all', 'system']);

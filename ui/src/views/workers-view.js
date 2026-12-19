@@ -5,6 +5,7 @@
  * DOM is built with createElement and textContent only.
  */
 import * as fmt from '../utils/format.js';
+import { announce } from '../utils/a11y.js';
 
 const STATUS_LABEL = { working: 'Working', waiting: 'Waiting', stopped: 'Stopped', killed: 'Killed' };
 const STATUS_RANK = { working: 0, waiting: 1, stopped: 2, killed: 3 };
@@ -304,32 +305,36 @@ export function mountWorkersView(container, { store, actions }) {
     const button = target.closest('[data-action]');
     if (button && container.contains(button)) {
       const name = button.dataset.name || '';
-      switch (button.dataset.action) {
-        case 'open':
-          actions.openWorkerDrawer(name);
-          break;
-        case 'mention':
-          actions.mentionWorker(name);
-          break;
-        case 'filter':
-          actions.filterByMember(store.getState().filters?.member === name ? '' : name);
-          break;
-        case 'add':
-          actions.openSpawnDialog('worker');
-          break;
-        case 'new-swarm':
-          actions.openSpawnDialog('swarm');
-          break;
-        case 'jump-group': {
-          const groupKey = button.dataset.group || '';
-          const section = groupKey
-            ? [...body.querySelectorAll('.ps-worker-group')].find((elNode) => elNode.dataset.group === groupKey)
-            : null;
-          section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-          break;
+      try {
+        switch (button.dataset.action) {
+          case 'open':
+            actions.openWorkerDrawer(name);
+            break;
+          case 'mention':
+            actions.mentionWorker(name);
+            break;
+          case 'filter':
+            actions.filterByMember(store.getState().filters?.member === name ? '' : name);
+            break;
+          case 'add':
+            actions.openSpawnDialog('worker');
+            break;
+          case 'new-swarm':
+            actions.openSpawnDialog('swarm');
+            break;
+          case 'jump-group': {
+            const groupKey = button.dataset.group || '';
+            const section = groupKey
+              ? [...body.querySelectorAll('.ps-worker-group')].find((elNode) => elNode.dataset.group === groupKey)
+              : null;
+            section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            break;
+          }
+          default:
+            break;
         }
-        default:
-          break;
+      } catch (err) {
+        console.error('[pi-swarm] workers-view action failed.', err);
       }
       return;
     }
@@ -338,7 +343,11 @@ export function mountWorkersView(container, { store, actions }) {
     if (!card || !container.contains(card)) return;
     const selection = typeof window !== 'undefined' && window.getSelection ? String(window.getSelection()) : '';
     if (selection) return;
-    actions.openWorkerDrawer(card.dataset.name);
+    try {
+      actions.openWorkerDrawer(card.dataset.name);
+    } catch (err) {
+      console.error('[pi-swarm] workers-view action failed.', err);
+    }
   };
   container.addEventListener('click', onClick);
 
@@ -454,6 +463,26 @@ export function mountWorkersView(container, { store, actions }) {
     }
   }
 
+  let lastStatusByName = null;
+
+  function announceStatusChanges(active, killed) {
+    const next = new Map([...active, ...killed].map((m) => [m.name, m.status]));
+    if (lastStatusByName) {
+      for (const [name, status] of next) {
+        const prev = lastStatusByName.get(name);
+        if (prev === undefined) {
+          announce(`${name} added, ${STATUS_LABEL[status] || status}.`);
+        } else if (prev !== status) {
+          announce(`${name} is now ${STATUS_LABEL[status] || status}.`);
+        }
+      }
+      for (const name of lastStatusByName.keys()) {
+        if (!next.has(name)) announce(`${name} removed.`);
+      }
+    }
+    lastStatusByName = next;
+  }
+
   function update(state = store.getState()) {
     if (!state) return;
     const active = state.hasSwarm ? pickMembers(store, state, false) : [];
@@ -465,6 +494,7 @@ export function mountWorkersView(container, { store, actions }) {
     const sig = signature(state, active, killed);
     if (sig === lastSig) return;
     lastSig = sig;
+    if (state.hasSwarm) announceStatusChanges(active, killed);
     render(state, active, killed);
   }
 

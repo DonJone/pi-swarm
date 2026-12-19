@@ -60,22 +60,33 @@ function createInitialState() {
   };
 }
 
+function normalizeMetrics(raw) {
+  if (!isPlainObject(raw)) return null;
+  return {
+    turns_completed: num(raw.turns_completed, 0),
+    turns_failed: num(raw.turns_failed, 0),
+    turns_timed_out: num(raw.turns_timed_out, 0),
+    queued_wakes: num(raw.queued_wakes, 0),
+    peak_concurrent_turns: num(raw.peak_concurrent_turns, 0),
+  };
+}
+
 function normalizeSwarm(raw) {
   if (!isPlainObject(raw)) return null;
   return {
-    ...raw,
     swarm_id: str(raw.swarm_id),
     title: str(raw.title, ''),
     repo_root: str(raw.repo_root),
     default_model: str(raw.default_model),
     head_seq: num(raw.head_seq, 0),
+    metrics: normalizeMetrics(raw.metrics),
   };
 }
 
 function normalizeMember(raw) {
   if (!isPlainObject(raw) || typeof raw.name !== 'string' || !raw.name) return null;
   return {
-    ...raw,
+    name: raw.name,
     model: str(raw.model),
     status: STATUSES.has(raw.status) ? raw.status : 'stopped',
     parent: str(raw.parent),

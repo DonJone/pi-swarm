@@ -86,6 +86,22 @@ function emptyCounts() {
   return { active: 0, working: 0, waiting: 0, stopped: 0, killed: 0 };
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sanitizeMetrics(raw) {
+  if (!isPlainObject(raw)) return null;
+  const nonNegInt = (v) => (Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
+  return {
+    turns_completed: nonNegInt(raw.turns_completed),
+    turns_failed: nonNegInt(raw.turns_failed),
+    turns_timed_out: nonNegInt(raw.turns_timed_out),
+    queued_wakes: nonNegInt(raw.queued_wakes),
+    peak_concurrent_turns: nonNegInt(raw.peak_concurrent_turns),
+  };
+}
+
 function summarizeRuntime(swarmId, runtime, activeId) {
   const store = runtime?.store;
   const members = store?.state?.members || {};
@@ -279,7 +295,9 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
     store = hub.swarms?.get(status?.swarm_id)?.store;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const safeError = message.includes('does not exist') ? `Swarm "${targetId}" not found.` : message;
+    const safeError = message.includes('does not exist')
+      ? `Swarm "${targetId}" not found.`
+      : 'Unable to load swarm status.';
     return emptySnapshot(inMemory, safeError);
   }
   if (!status?.swarm_id || !store) return emptySnapshot(inMemory, `Swarm "${targetId}" is not available.`);
@@ -315,6 +333,7 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
       repo_root: optText(status.repo_root, MAX_PATH_CHARS),
       default_model: optText(status.default_model) ?? '',
       head_seq: headSeq,
+      ...(isPlainObject(status.metrics) ? { metrics: sanitizeMetrics(status.metrics) } : {}),
     },
     members,
     counts,
