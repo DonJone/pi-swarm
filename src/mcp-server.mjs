@@ -327,7 +327,7 @@ async function main() {
   const socketPath = await ipc.start();
   hub.setSocketPath(socketPath);
 
-  const mcp = new McpStdioServer({ name: 'pi-swarm', version: '0.1.0' });
+  const mcp = new McpStdioServer({ name: 'pi-swarm', version: '0.2.0' });
   registerSwarmTools(mcp, hub);
   registerPanelTools(mcp, hub);
 

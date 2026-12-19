@@ -1,6 +1,6 @@
 {
   "name": "pi-swarm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Peer-to-peer multi-agent swarm plugin for Antigravity powered by pi CLI.",
@@ -34,7 +34,7 @@
     "check:hygiene": "node scripts/check-hygiene.mjs",
     "preview:ui": "node scripts/preview-panel.mjs",
     "test": "node --test test/mentions.test.mjs test/board-store.test.mjs test/workspace.test.mjs test/hub-p2p.test.mjs test/config-security.test.mjs",
-    "test:panel": "node --test test/panel-mcp.test.mjs test/panel-ui.test.mjs",
+    "test:panel": "node --test test/panel-mcp.test.mjs test/panel-ui.test.mjs test/scale-52.test.mjs",
     "test:live": "PI_SWARM_LIVE=1 node --test test/live-pi-smoke.test.mjs",
     "test:all": "npm test && npm run test:panel",
     "check": "npm run check:hygiene && npm run check:ui && npm run test:all"

@@ -1,7 +1,7 @@
 {
   "name": "pi-swarm",
   "displayName": "Pi Swarm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Peer-to-peer multi-agent swarm plugin. It orchestrates local pi CLI workers over a shared message board. Workers use the pi CLI's own default model, or the model set in PI_SWARM_DEFAULT_MODEL. The default thinking level is medium for direct workers and low for nested helpers. Workers can share the main directory, or run in an isolated Git worktree or clone. The plugin includes a visual side panel for Antigravity. The panel shows a live board, an @mention composer, and a workers view. From the workers view, you can spawn workers, switch models, and stop workers.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
