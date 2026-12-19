@@ -489,7 +489,7 @@ html[lang="zh-CN"] .display-lg {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.56) 46%, rgba(0, 0, 0, 0.14) 100%),
+    linear-gradient(90deg, #000 0%, rgba(0, 0, 0, 0.92) 42%, rgba(0, 0, 0, 0.35) 72%, rgba(0, 0, 0, 0.15) 100%),
     linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 42%);
 }
 
@@ -649,7 +649,7 @@ html[lang="zh-CN"] .display-lg {
   color: var(--color-on-primary-mute);
 }
 
-/* Product Stage (moderate max-width centered; crops 112/76/112/148px baked-in shadow margins) */
+/* Architecture Diagram Stage (full-bleed clean fit, zero crop/letterbox) */
 .stage-figure {
   margin: 0 auto;
   width: 100%;
@@ -660,20 +660,27 @@ html[lang="zh-CN"] .display-lg {
 .stage-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 2098 / 1442;
   overflow: hidden;
   border-radius: 12px;
-  background: #0d0d0f;
+  background: #070709;
 }
 
 .stage-frame img {
-  position: absolute;
-  width: calc(2322 / 2098 * 100%);
-  height: calc(1666 / 1442 * 100%);
-  left: calc(-112 / 2098 * 100%);
-  top: calc(-76 / 1442 * 100%);
-  max-width: none;
+  width: 100%;
+  height: auto;
   display: block;
+  background: #070709;
+}
+
+.stage-figure figcaption {
+  padding: 16px 24px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.65;
+  color: var(--color-ink-mute);
+  border-top: 1px solid var(--color-hairline-on-dark);
+  background: rgba(255, 255, 255, 0.02);
+  text-align: left;
 }
 
 /* Specification Table */
