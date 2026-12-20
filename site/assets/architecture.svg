@@ -40,7 +40,7 @@
   <text x="336" y="80" font-size="14" font-weight="bold" fill="#ffffff">02</text>
   <text x="364" y="80" font-size="13" font-weight="bold" fill="#ffffff">SWARMHUB</text>
 
-  <text x="336" y="116" font-size="12" fill="#ffffff">MAX_WORKERS: 64</text>
+  <text x="336" y="116" font-size="12" fill="#ffffff">MAX_WORKERS: 128</text>
   <line x1="336" y1="140" x2="584" y2="140" stroke="#27272a" stroke-width="1"/>
 
   <text x="336" y="162" font-size="12" fill="#ffffff">SPAWN_CONCURRENCY: 8</text>

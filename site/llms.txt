@@ -15,9 +15,9 @@ pi-swarm is a peer-to-peer multi-agent swarm plugin for Antigravity, built on th
 - Shared Board: an append-only message log all swarm members read and write to.
 - Workspace modes: inherit (share the main directory), share (Git worktree), or branch (isolated Git clone).
 - Models and thinking tiers: workers use the pi CLI default model, or the model set in PI_SWARM_DEFAULT_MODEL. Default thinking level is medium for direct workers and low for nested helpers.
-- PI_SWARM_MAX_WORKERS: upper bound on active workers per swarm (default 64), enforced in addWorker() before provisioning.
+- PI_SWARM_MAX_WORKERS: upper bound on active workers per swarm (default 128), enforced in addWorker() before provisioning.
 - PI_SWARM_SPAWN_CONCURRENCY: chunk size for batched worker boot (default 8); boots run in sequential, order-preserving batches instead of one unbounded parallel boot.
-- PI_SWARM_MAX_CONCURRENT_TURNS: maximum worker turns allowed to run at once (default 0, unlimited), enforced by a FIFO queue/semaphore around #deliverWakePrompt.
+- PI_SWARM_MAX_CONCURRENT_TURNS: maximum worker turns allowed to run at once (default 16; 0 = unlimited), enforced by a FIFO queue/semaphore around #deliverWakePrompt.
 - status().metrics: additive metrics object on SwarmHub.getStatus() — turns_completed, turns_failed, turns_timed_out, queued_wakes, peak_concurrent_turns — also surfaced by the UI panel.
 - test/scale-52.test.mjs: scale test covering a 52-agent, 3-tier swarm (4 Chiefs / 12 Leads / 36 Specialists) to validate orchestration under load.
 

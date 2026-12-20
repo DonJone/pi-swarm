@@ -12,9 +12,9 @@ This page documents every environment variable and CLI flag that `src/mcp-server
 | `PI_SWARM_PI_BIN` (alias `PI_BINARY`) | Path or executable name used to launch the `pi` CLI. `PI_SWARM_PI_BIN` takes priority when both are set. | `pi` |
 | `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout for a single worker turn, in milliseconds. The timer pauses while tools run. | `180000` |
 | `PI_SWARM_ABORT_GRACE_MS` | Grace period after a timeout or abort before the worker process is force-killed, in milliseconds. | `5000` |
-| `PI_SWARM_MAX_WORKERS` | Upper bound on active workers per swarm. Enforced in `addWorker()` before provisioning; exceeding it throws a clear error. | `64` |
+| `PI_SWARM_MAX_WORKERS` | Upper bound on active workers per swarm. Enforced in `addWorker()` before provisioning; exceeding it throws a clear error. | `128` |
 | `PI_SWARM_SPAWN_CONCURRENCY` | Chunk size for batched worker boot in `addWorker()`. Instead of booting all requested workers in one unbounded `Promise.allSettled`, boots run in sequential, order-preserving batches of this size. | `8` |
-| `PI_SWARM_MAX_CONCURRENT_TURNS` | Maximum number of worker turns (`worker.prompt()` calls) allowed to run at once, enforced by a FIFO queue/semaphore around `#deliverWakePrompt`. `0` means unlimited. | `0` (unlimited) |
+| `PI_SWARM_MAX_CONCURRENT_TURNS` | Maximum number of worker turns (`worker.prompt()` calls) allowed to run at once, enforced by a FIFO queue/semaphore around `#deliverWakePrompt`. `0` means unlimited. | `16` (`0` = unlimited) |
 | `PI_SWARM_DATA_DIR` | Fallback persistent state directory, used when the `--data-dir` CLI flag is omitted. | a directory under the user's home folder |
 | `PI_SWARM_PANEL_HTML` | Optional path to an alternate built panel HTML bundle served by `swarm_panel`. | `dist/panel.html` |
 

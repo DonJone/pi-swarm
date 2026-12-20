@@ -94,10 +94,10 @@ export class SwarmHub {
     this.abortGraceMs = abortGraceMs;
     this.socketPath = null;
     // Hard cap on total non-killed workers per swarm; batch size for parallel worker boot;
-    // optional FIFO cap on concurrently-running worker turns (0 = unlimited).
-    this.maxWorkers = positiveIntEnv('PI_SWARM_MAX_WORKERS', 64);
+    // FIFO cap on concurrently-running worker turns (default 16; 0 = unlimited).
+    this.maxWorkers = positiveIntEnv('PI_SWARM_MAX_WORKERS', 128);
     this.spawnConcurrency = positiveIntEnv('PI_SWARM_SPAWN_CONCURRENCY', 8);
-    this.maxConcurrentTurns = nonNegativeIntEnv('PI_SWARM_MAX_CONCURRENT_TURNS', 0);
+    this.maxConcurrentTurns = nonNegativeIntEnv('PI_SWARM_MAX_CONCURRENT_TURNS', 16);
 
     /** @type {Map<string, { store: SwarmStore, workers: Map<string, PiWorker>, pendingWake: Map<string, number>, pendingModelSwitch: Map<string, { model: string, reason: string | null }>, waiters: Set<object> }>} */
     this.swarms = new Map();

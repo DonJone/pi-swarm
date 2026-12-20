@@ -69,9 +69,9 @@ Coordinator (Antigravity or any MCP client)
 
 ## Scaling and concurrency
 
-- **Worker cap**: `PI_SWARM_MAX_WORKERS` (default `64`) bounds how many workers can be active in one swarm at a time.
+- **Worker cap**: `PI_SWARM_MAX_WORKERS` (default `128`) bounds how many workers can be active in one swarm at a time.
 - **Spawn concurrency**: `PI_SWARM_SPAWN_CONCURRENCY` (default `8`) chunks the worker boot phase in `addWorker()` into sequential, order-preserving batches instead of an unbounded parallel boot.
-- **Turn concurrency**: `PI_SWARM_MAX_CONCURRENT_TURNS` (default `0`, unlimited) gates how many `worker.prompt()` calls run at once via a FIFO queue/semaphore around `#deliverWakePrompt`, to stay under provider rate limits during large swarms.
+- **Turn concurrency**: `PI_SWARM_MAX_CONCURRENT_TURNS` (default `16`; `0` = unlimited) gates how many `worker.prompt()` calls run at once via a FIFO queue/semaphore around `#deliverWakePrompt`, to stay under provider rate limits during large swarms.
 - **Runtime metrics**: `status()` exposes `turns_completed`, `turns_failed`, `turns_timed_out`, `queued_wakes`, and `peak_concurrent_turns` so a coordinator or the UI panel can observe throttling behavior live.
 - **Workspace confinement**: `createWorkspace()` enforces `assertWithinWorkspacesDir(workspacesDir, targetPath)` before creating directories or running `git worktree add` / `git clone`, matching the confinement guarantee `removeWorkspace()` already had.
 - **Panel CSP**: the built `dist/panel.html` bundle carries a strict build-time `Content-Security-Policy` meta tag with a SHA-256 `script-src` hash (not `unsafe-inline`) and `object-src 'none'; base-uri 'none'; form-action 'none'`.

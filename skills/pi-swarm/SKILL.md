@@ -69,9 +69,9 @@ Keep the main session thin. You own boundaries, contracts, and decisions. Worker
 - `PI_SWARM_ABORT_GRACE_MS` (default `5000`): the grace period, in milliseconds, before a timed-out worker turn is force-killed.
 - `PI_SWARM_DATA_DIR` (optional): overrides the directory where swarm state is stored. Defaults to a path under your home directory.
 - `PI_SWARM_PANEL_HTML` (optional): overrides the path to the side panel's HTML file.
-- `PI_SWARM_MAX_WORKERS` (default `64`): the maximum number of active workers allowed per swarm. `add` throws a clear error before provisioning if the active count plus the requested count would exceed this cap.
+- `PI_SWARM_MAX_WORKERS` (default `128`): the maximum number of active workers allowed per swarm. `add` throws a clear error before provisioning if the active count plus the requested count would exceed this cap.
 - `PI_SWARM_SPAWN_CONCURRENCY` (default `8`): the batch size for the worker boot loop in `addWorker()`. Boots happen in chunks of this size instead of unbounded parallel boot.
-- `PI_SWARM_MAX_CONCURRENT_TURNS` (default `0`, unlimited): caps how many workers can run a turn (`worker.prompt()`) at the same time, using a FIFO queue. Set this to pace large hierarchical swarms against your provider's concurrency limit.
+- `PI_SWARM_MAX_CONCURRENT_TURNS` (default `16`; set `0` for unlimited): caps how many workers can run a turn (`worker.prompt()`) at the same time, using a FIFO queue. Paces large hierarchical swarms against provider rate limits and 180s timeouts.
 
 ## Multi-Session Isolation
 

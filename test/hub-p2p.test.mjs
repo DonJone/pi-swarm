@@ -739,6 +739,24 @@ test('killWorker and switchModel reject non-owner/outsider requests with a clear
   });
 });
 
+test('SwarmHub defaults PI_SWARM_MAX_WORKERS to 128 and PI_SWARM_MAX_CONCURRENT_TURNS to 16', async () => {
+  const prevMaxWorkers = process.env.PI_SWARM_MAX_WORKERS;
+  const prevMaxTurns = process.env.PI_SWARM_MAX_CONCURRENT_TURNS;
+  delete process.env.PI_SWARM_MAX_WORKERS;
+  delete process.env.PI_SWARM_MAX_CONCURRENT_TURNS;
+  try {
+    await withHub(async ({ hub }) => {
+      assert.equal(hub.maxWorkers, 128);
+      assert.equal(hub.maxConcurrentTurns, 16);
+    });
+  } finally {
+    if (prevMaxWorkers === undefined) delete process.env.PI_SWARM_MAX_WORKERS;
+    else process.env.PI_SWARM_MAX_WORKERS = prevMaxWorkers;
+    if (prevMaxTurns === undefined) delete process.env.PI_SWARM_MAX_CONCURRENT_TURNS;
+    else process.env.PI_SWARM_MAX_CONCURRENT_TURNS = prevMaxTurns;
+  }
+});
+
 test('addWorker rejects a request that would exceed PI_SWARM_MAX_WORKERS, even starting from zero active workers', async () => {
   await withHub(async ({ dataDir, hub }) => {
     hub.maxWorkers = 2;
