@@ -801,7 +801,7 @@ test('PI_SWARM_MAX_CONCURRENT_TURNS caps peak_concurrent_turns and every dispatc
 });
 
 // ---------------------------------------------------------------------------
-// 180s single-attempt timeout + zero-retry contract (shrunk to 250ms for tests).
+// 300s single-attempt timeout + zero-retry contract (shrunk to 250ms for tests).
 // ---------------------------------------------------------------------------
 const FAST_TIMEOUTS = { requestTimeoutMs: 250, abortGraceMs: 150 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -867,8 +867,8 @@ test('Long tool: MOCK_LONG_TOOL pauses the timer during tool execution and finis
   }, FAST_TIMEOUTS);
 });
 
-test('Default per-request timeout is 180s to accommodate buffered long tool calls', () => {
-  assert.equal(DEFAULT_REQUEST_TIMEOUT_MS, 180_000);
+test('Default per-request timeout is 300s to accommodate high-thinking long outputs', () => {
+  assert.equal(DEFAULT_REQUEST_TIMEOUT_MS, 300_000);
 });
 
 test('Timeout: a request-level RPC timeout on the prompt call restores last_read_seq/last_nudged_seq so the unread message is not lost', async () => {

@@ -67,7 +67,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for all CLI flags and environ
 | `PI_SWARM_WORKER_THINKING` | Thinking level for direct workers | `medium` |
 | `PI_SWARM_HELPER_THINKING` | Thinking level for nested helper workers | `low` |
 | `PI_SWARM_PI_BIN` (alias `PI_BINARY`) | Path or executable name for the `pi` CLI | `pi` |
-| `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout, in milliseconds | `180000` |
+| `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout, in milliseconds | `300000` |
 | `PI_SWARM_ABORT_GRACE_MS` | Grace period after abort before force-kill, in milliseconds | `5000` |
 | `PI_SWARM_MAX_WORKERS` | Upper bound on active workers per swarm | `128` |
 | `PI_SWARM_SPAWN_CONCURRENCY` | Chunk size for batched worker boot | `8` |

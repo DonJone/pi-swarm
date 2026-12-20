@@ -10,7 +10,7 @@ This page documents every environment variable and CLI flag that `src/mcp-server
 | `PI_SWARM_WORKER_THINKING` | Default thinking level for direct (depth-1) workers. | `medium` |
 | `PI_SWARM_HELPER_THINKING` | Default thinking level for nested (depth-2 and deeper) helper workers. | `low` |
 | `PI_SWARM_PI_BIN` (alias `PI_BINARY`) | Path or executable name used to launch the `pi` CLI. `PI_SWARM_PI_BIN` takes priority when both are set. | `pi` |
-| `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout for a single worker turn, in milliseconds. The timer pauses while tools run. | `180000` |
+| `PI_SWARM_REQUEST_TIMEOUT_MS` | Per-request timeout for a single worker turn, in milliseconds. The timer pauses while tools run. | `300000` |
 | `PI_SWARM_ABORT_GRACE_MS` | Grace period after a timeout or abort before the worker process is force-killed, in milliseconds. | `5000` |
 | `PI_SWARM_MAX_WORKERS` | Upper bound on active workers per swarm. Enforced in `addWorker()` before provisioning; exceeding it throws a clear error. | `128` |
 | `PI_SWARM_SPAWN_CONCURRENCY` | Chunk size for batched worker boot in `addWorker()`. Instead of booting all requested workers in one unbounded `Promise.allSettled`, boots run in sequential, order-preserving batches of this size. | `8` |
@@ -95,7 +95,7 @@ If spawning the `pi` CLI fails with `ENOENT`, Pi Swarm cannot find the binary. I
 
 ### Worker requests time out
 
-Each worker turn is a single attempt with a timeout controlled by `PI_SWARM_REQUEST_TIMEOUT_MS` (default `180000` ms). The timer pauses while tools run. If a worker legitimately needs more time, raise this value. On timeout, the turn is aborted, the worker returns to `waiting` or `stopped`, and a `[SYSTEM]` notice is posted. Re-mention the worker to retry.
+Each worker turn is a single attempt with a timeout controlled by `PI_SWARM_REQUEST_TIMEOUT_MS` (default `300000` ms). The timer pauses while tools run. If a worker legitimately needs more time, raise this value. On timeout, the turn is aborted, the worker returns to `waiting` or `stopped`, and a `[SYSTEM]` notice is posted. Re-mention the worker to retry.
 
 ### `share` or `branch` workspace fails outside Git
 

@@ -16,7 +16,7 @@ export const THINKING_LEVELS_LIST = Object.freeze(['off', 'minimal', 'low', 'med
 export const THINKING_LEVELS = new Set(THINKING_LEVELS_LIST);
 const DIALOG_UI_METHODS = new Set(['select', 'confirm', 'input', 'editor']);
 const MAX_STDERR_CHARS = 4096;
-export const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000;
 export const DEFAULT_ABORT_GRACE_MS = 5_000;
 const SET_AUTO_RETRY_TIMEOUT_MS = 5_000;
 

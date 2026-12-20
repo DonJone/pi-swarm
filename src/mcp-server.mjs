@@ -86,7 +86,7 @@ export function registerSwarmTools(mcp, hub) {
         '"model" switches a waiting/stopped worker to another model and/or thinking level keeping its conversation and resumes it; ' +
         '"kill" permanently ends a worker (or all=true in parallel) and deletes its own share/branch workspace (land work first; does not kill its helpers). ' +
         'For concurrent main sessions, pass session_id (your Conversation ID) and/or explicit swarm_id so swarms stay isolated. ' +
-        'Each worker model request is a single attempt with a 180s per-request timeout (paused while tools run; override via PI_SWARM_REQUEST_TIMEOUT_MS) and zero retries: on timeout or a provider auto-retry the turn is aborted (force-killed if abort is ignored), the worker returns to waiting (or stopped), and exactly one [SYSTEM] "cancelled" notice is posted to its parent — re-@mention it to try again.',
+        'Each worker model request is a single attempt with a 300s per-request timeout (paused while tools run; override via PI_SWARM_REQUEST_TIMEOUT_MS) and zero retries: on timeout or a provider auto-retry the turn is aborted (force-killed if abort is ignored), the worker returns to waiting (or stopped), and exactly one [SYSTEM] "cancelled" notice is posted to its parent — re-@mention it to try again.',
       inputSchema: {
         type: 'object',
         required: ['action'],

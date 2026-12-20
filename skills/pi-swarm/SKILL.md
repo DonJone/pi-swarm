@@ -46,7 +46,7 @@ Keep the main session thin. You own boundaries, contracts, and decisions. Worker
 
 - `swarm`: `{ action: "status" | "models" | "add" | "model" | "kill" | "title", swarm_id?, session_id?, repo_root?, fresh?, name?, brief?, n?, tasks?: Array<string | { name?, brief?, task?, thinking?, model?, workspace?, fork? }>, model?, thinking?: "off"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max", fork?, workspace?: "inherit"|"share"|"branch", title?, all?, reason? }`
   - Worker names must be lowercase, use only `[a-z0-9_-]`, and have at most 24 characters.
-  - Each worker turn has a single attempt, with a timeout of `PI_SWARM_REQUEST_TIMEOUT_MS` (default 180000 ms, paused while tools run) and no retries. On timeout, the turn is aborted, the worker returns to `waiting` or `stopped`, and the hub posts one `[SYSTEM]` "cancelled" notice to its parent. Re-`@mention` the worker to try again.
+  - Each worker turn has a single attempt, with a timeout of `PI_SWARM_REQUEST_TIMEOUT_MS` (default 300000 ms, paused while tools run) and no retries. On timeout, the turn is aborted, the worker returns to `waiting` or `stopped`, and the hub posts one `[SYSTEM]` "cancelled" notice to its parent. Re-`@mention` the worker to try again.
 - `swarm_post`: `{ text, swarm_id?, session_id? }`
 - `swarm_read`: `{ since_seq?, limit?, swarm_id?, session_id? }`
 - `swarm_wait`: `{ mode?: "auto" | "all_idle" | "any", wait_for?: string[], timeout_seconds?: 90 (max 120), since_seq?, swarm_id?, session_id? }`
@@ -65,13 +65,13 @@ Keep the main session thin. You own boundaries, contracts, and decisions. Worker
 - `PI_SWARM_WORKER_THINKING` (default `medium`): the default thinking level for depth-1 direct workers.
 - `PI_SWARM_HELPER_THINKING` (default `low`): the default thinking level for depth-2+ nested helpers.
 - `PI_SWARM_PI_BIN` (alias `PI_BINARY`, default `pi`): the path or command name of the `pi` CLI binary.
-- `PI_SWARM_REQUEST_TIMEOUT_MS` (default `180000`): the per-request timeout, in milliseconds, for each worker turn.
+- `PI_SWARM_REQUEST_TIMEOUT_MS` (default `300000`): the per-request timeout, in milliseconds, for each worker turn.
 - `PI_SWARM_ABORT_GRACE_MS` (default `5000`): the grace period, in milliseconds, before a timed-out worker turn is force-killed.
 - `PI_SWARM_DATA_DIR` (optional): overrides the directory where swarm state is stored. Defaults to a path under your home directory.
 - `PI_SWARM_PANEL_HTML` (optional): overrides the path to the side panel's HTML file.
 - `PI_SWARM_MAX_WORKERS` (default `128`): the maximum number of active workers allowed per swarm. `add` throws a clear error before provisioning if the active count plus the requested count would exceed this cap.
 - `PI_SWARM_SPAWN_CONCURRENCY` (default `8`): the batch size for the worker boot loop in `addWorker()`. Boots happen in chunks of this size instead of unbounded parallel boot.
-- `PI_SWARM_MAX_CONCURRENT_TURNS` (default `16`; set `0` for unlimited): caps how many workers can run a turn (`worker.prompt()`) at the same time, using a FIFO queue. Paces large hierarchical swarms against provider rate limits and 180s timeouts.
+- `PI_SWARM_MAX_CONCURRENT_TURNS` (default `16`; set `0` for unlimited): caps how many workers can run a turn (`worker.prompt()`) at the same time, using a FIFO queue. Paces large hierarchical swarms against provider rate limits and 300s timeouts.
 
 ## Multi-Session Isolation
 

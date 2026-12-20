@@ -89,7 +89,7 @@ export class SwarmHub {
     this.defaultModel = resolvedDefault || null;
     this.piBinary = piBinary;
     this.extensionPath = extensionPath;
-    // Single-attempt request timeout (default 180s in PiWorker) and abort->kill grace period.
+    // Single-attempt request timeout (default 300s in PiWorker) and abort->kill grace period.
     this.requestTimeoutMs = requestTimeoutMs;
     this.abortGraceMs = abortGraceMs;
     this.socketPath = null;
