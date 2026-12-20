@@ -4,7 +4,7 @@
  * and the app-only swarm_ui_* tools that the sandboxed panel iframe calls.
  * Node.js built-ins only.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COORDINATOR } from './mentions.mjs';
@@ -106,13 +106,30 @@ code {
 `;
 }
 
-/** Read the panel HTML fresh on each call. Return the fallback page if missing or unreadable. */
+let panelHtmlCache = null;
+
+/** Read the panel HTML (cached by path/mtime/size). Return the fallback page if missing or unreadable. */
 export function loadPanelHtml() {
   const htmlPath = resolvePanelHtmlPath();
   try {
+    const st = statSync(htmlPath);
+    if (
+      panelHtmlCache &&
+      panelHtmlCache.path === htmlPath &&
+      panelHtmlCache.mtimeMs === st.mtimeMs &&
+      panelHtmlCache.size === st.size
+    ) {
+      return panelHtmlCache.html;
+    }
     const html = readFileSync(htmlPath, 'utf8');
-    return html.trim() ? html : buildFallbackHtml(htmlPath, 'File is empty.');
+    if (!html.trim()) {
+      panelHtmlCache = null;
+      return buildFallbackHtml(htmlPath, 'File is empty.');
+    }
+    panelHtmlCache = { path: htmlPath, mtimeMs: st.mtimeMs, size: st.size, html };
+    return html;
   } catch (err) {
+    panelHtmlCache = null;
     const reason = err?.code === 'ENOENT' ? 'File not found.' : err instanceof Error ? err.message : String(err);
     return buildFallbackHtml(htmlPath, reason);
   }

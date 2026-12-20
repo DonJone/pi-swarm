@@ -4,17 +4,28 @@
  * - "share":   git worktree sharing the parent repository's object store
  * - "branch":  isolated local git clone
  */
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { access, mkdir, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export const WORKSPACE_MODES = Object.freeze(['inherit', 'share', 'branch']);
 
-function runGit(cwd, args) {
+async function pathExists(p) {
   try {
-    const stdout = execFileSync('git', ['-C', cwd, ...args], {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runGit(cwd, args) {
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 10 * 1024 * 1024,
     });
     return { ok: true, stdout, stderr: '' };
@@ -30,13 +41,13 @@ function runGit(cwd, args) {
 /**
  * Inspect whether dir is inside a git repository with a valid HEAD commit.
  */
-export function inspectRepo(dir) {
-  const top = runGit(dir, ['rev-parse', '--show-toplevel']);
+export async function inspectRepo(dir) {
+  const top = await runGit(dir, ['rev-parse', '--show-toplevel']);
   if (!top.ok) {
     return { isGitRepo: false, gitRoot: null, hasHead: false, head: null };
   }
   const gitRoot = top.stdout.trim();
-  const headRes = runGit(gitRoot, ['rev-parse', '--verify', 'HEAD']);
+  const headRes = await runGit(gitRoot, ['rev-parse', '--verify', 'HEAD']);
   return {
     isGitRepo: true,
     gitRoot,
@@ -48,7 +59,7 @@ export function inspectRepo(dir) {
 /**
  * Provision a worker workspace according to mode ("inherit" | "share" | "branch").
  */
-export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branchName, workspacesDir }) {
+export async function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branchName, workspacesDir }) {
   if (!WORKSPACE_MODES.includes(mode)) {
     throw new Error(`Invalid workspace mode "${mode}". Use "inherit", "share", or "branch".`);
   }
@@ -65,7 +76,7 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
     assertWithinWorkspacesDir(targetPath, workspacesDir, 'create');
   }
 
-  const repo = inspectRepo(parentCwd);
+  const repo = await inspectRepo(parentCwd);
   if (!repo.isGitRepo) {
     throw new Error(
       `Workspace mode '${mode}' requires a Git repository; use 'inherit' for non-Git directories.`,
@@ -76,26 +87,26 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
       `Cannot create "${mode}" workspace: "${parentCwd}" has no committed HEAD. Create an initial commit first.`,
     );
   }
-  if (existsSync(targetPath)) {
+  if (await pathExists(targetPath)) {
     throw new Error(`Workspace path already exists: ${targetPath}`);
   }
 
   // Pre-check branch collision with a clear, actionable error instead of
   // letting git fail mid-operation (worktree add / clone+checkout) and
   // potentially leaving partial state behind.
-  const branchCheck = runGit(parentCwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branchName}`]);
+  const branchCheck = await runGit(parentCwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branchName}`]);
   if (branchCheck.ok) {
     throw new Error(
       `Branch "${branchName}" already exists in "${parentCwd}"; choose a different worker/branch name.`,
     );
   }
 
-  mkdirSync(dirname(targetPath), { recursive: true });
+  await mkdir(dirname(targetPath), { recursive: true });
 
   if (mode === 'share') {
-    const res = runGit(parentCwd, ['worktree', 'add', '-b', branchName, targetPath, 'HEAD']);
+    const res = await runGit(parentCwd, ['worktree', 'add', '-b', branchName, targetPath, 'HEAD']);
     if (!res.ok) {
-      if (existsSync(targetPath)) rmSync(targetPath, { recursive: true, force: true });
+      if (await pathExists(targetPath)) await rm(targetPath, { recursive: true, force: true });
       throw new Error(`git worktree add failed: ${res.stderr.trim() || res.stdout.trim()}`);
     }
     return { workspace: 'share', cwd: targetPath, branch: branchName };
@@ -107,14 +118,14 @@ export function createWorkspace({ mode = 'inherit', parentCwd, targetPath, branc
   // as an attached one: the new branch always starts from the exact commit
   // the source had, regardless of how the clone itself resolved its own HEAD.
   const sourceHeadSha = repo.head;
-  const cloneRes = runGit(dirname(targetPath), ['clone', '--local', '--no-hardlinks', parentCwd, targetPath]);
+  const cloneRes = await runGit(dirname(targetPath), ['clone', '--local', '--no-hardlinks', parentCwd, targetPath]);
   if (!cloneRes.ok) {
-    if (existsSync(targetPath)) rmSync(targetPath, { recursive: true, force: true });
+    if (await pathExists(targetPath)) await rm(targetPath, { recursive: true, force: true });
     throw new Error(`git clone failed: ${cloneRes.stderr.trim() || cloneRes.stdout.trim()}`);
   }
-  const coRes = runGit(targetPath, ['checkout', '-b', branchName, sourceHeadSha]);
+  const coRes = await runGit(targetPath, ['checkout', '-b', branchName, sourceHeadSha]);
   if (!coRes.ok) {
-    rmSync(targetPath, { recursive: true, force: true });
+    await rm(targetPath, { recursive: true, force: true });
     throw new Error(`git checkout -b failed: ${coRes.stderr.trim() || coRes.stdout.trim()}`);
   }
   return { workspace: 'branch', cwd: targetPath, branch: branchName };
@@ -144,7 +155,7 @@ function assertWithinWorkspacesDir(path, workspacesDir, action = 'access') {
  * Delete a worker's isolated workspace ("share" worktree or "branch" clone).
  * No-op for "inherit".
  */
-export function removeWorkspace({ workspace, parentCwd, cwd, branch, workspacesDir }) {
+export async function removeWorkspace({ workspace, parentCwd, cwd, branch, workspacesDir }) {
   if (workspace === 'inherit' || !cwd) {
     return { removed: false };
   }
@@ -152,31 +163,31 @@ export function removeWorkspace({ workspace, parentCwd, cwd, branch, workspacesD
   assertWithinWorkspacesDir(cwd, workspacesDir, 'remove');
 
   if (workspace === 'branch') {
-    if (existsSync(cwd)) {
-      rmSync(cwd, { recursive: true, force: true });
+    if (await pathExists(cwd)) {
+      await rm(cwd, { recursive: true, force: true });
       return { removed: true };
     }
     return { removed: false };
   }
 
   // workspace === 'share'
-  const repo = parentCwd ? inspectRepo(parentCwd) : { isGitRepo: false, gitRoot: null };
+  const repo = parentCwd ? await inspectRepo(parentCwd) : { isGitRepo: false, gitRoot: null };
   const gitRoot = repo.gitRoot || parentCwd;
   let removed = false;
 
-  if (existsSync(cwd)) {
-    const res = gitRoot ? runGit(gitRoot, ['worktree', 'remove', '--force', cwd]) : { ok: false };
+  if (await pathExists(cwd)) {
+    const res = gitRoot ? await runGit(gitRoot, ['worktree', 'remove', '--force', cwd]) : { ok: false };
     if (!res.ok) {
-      rmSync(cwd, { recursive: true, force: true });
+      await rm(cwd, { recursive: true, force: true });
     }
     removed = true;
   }
 
   if (gitRoot) {
-    runGit(gitRoot, ['worktree', 'prune']);
+    await runGit(gitRoot, ['worktree', 'prune']);
     if (branch) {
       // Tidy merged branches automatically; leave unmerged branches intact so commits are recoverable.
-      runGit(gitRoot, ['branch', '-d', branch]);
+      await runGit(gitRoot, ['branch', '-d', branch]);
     }
   }
 

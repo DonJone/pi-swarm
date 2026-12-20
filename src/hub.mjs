@@ -801,11 +801,12 @@ export class SwarmHub {
     try {
       for (const spec of specs) {
         const branchName = `pi-swarm/${shortSwarmSlug(store.swarmId)}/${spec.name}`;
-        const provisioned = createWorkspace({
+        const provisioned = await createWorkspace({
           mode: spec.workspace,
           parentCwd: parentMember.cwd,
           targetPath: store.workspacePathFor(spec.name),
           branchName,
+          workspacesDir: store.workspacesDir,
         });
 
         store.addMember(spec.name, {
@@ -826,7 +827,7 @@ export class SwarmHub {
     } catch (err) {
       for (const { spec, provisioned } of prepared) {
         delete store.state.members[spec.name];
-        removeWorkspace({
+        await removeWorkspace({
           workspace: provisioned.workspace,
           parentCwd: parentMember.cwd,
           cwd: provisioned.cwd,
@@ -868,7 +869,7 @@ export class SwarmHub {
           runtime.pendingWake.delete(spec.name);
           runtime.pendingModelSwitch.delete(spec.name);
           delete store.state.members[spec.name];
-          removeWorkspace({
+          await removeWorkspace({
             workspace: provisioned.workspace,
             parentCwd: parentMember.cwd,
             cwd: provisioned.cwd,
@@ -906,7 +907,7 @@ export class SwarmHub {
     } catch (err) {
       delete store.state.members[workerName];
       store.saveMembers();
-      removeWorkspace({
+      await removeWorkspace({
         workspace: provisioned.workspace,
         parentCwd,
         cwd: provisioned.cwd,
@@ -1646,7 +1647,7 @@ export class SwarmHub {
     store.updateMember(workerName, { status: 'killed', activity: null });
 
     const parentCwd = store.state.members[member.parent]?.cwd || store.state.repo_root;
-    const workspaceCleanup = removeWorkspace({
+    const workspaceCleanup = await removeWorkspace({
       workspace: member.workspace,
       parentCwd,
       cwd: member.cwd,

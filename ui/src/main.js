@@ -630,7 +630,13 @@ export function bootPanel(root = document) {
 
   (async () => {
     try {
-      await sync({ full: true });
+      await ensureBridge();
+      if (!rt.hydrated) {
+        await sync({ full: true });
+      } else {
+        const { pollEnabled } = store.getState();
+        store.setState({ connected: true, pollStatus: pollEnabled ? 'live' : 'paused', lastSyncedAt: new Date().toISOString() });
+      }
     } catch (err) {
       console.error(`${LOG} Start failed.`, err);
     }

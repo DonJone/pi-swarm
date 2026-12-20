@@ -103,7 +103,7 @@ test('Spawning a worker with a missing pi binary surfaces an actionable error me
 // Workspace security: traversal guard and non-Git directory handling
 // ---------------------------------------------------------------------------
 
-test('removeWorkspace rejects a cwd outside workspacesDir (path traversal protection)', () => {
+test('removeWorkspace rejects a cwd outside workspacesDir (path traversal protection)', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pi-swarm-ws-sec-'));
   try {
     const workspacesDir = join(root, 'workspaces', 'sw-test');
@@ -112,7 +112,7 @@ test('removeWorkspace rejects a cwd outside workspacesDir (path traversal protec
     mkdirSync(outsideDir, { recursive: true });
     writeFileSync(join(outsideDir, 'keep.txt'), 'do not delete\n', 'utf8');
 
-    assert.throws(
+    await assert.rejects(
       () => removeWorkspace({ workspace: 'branch', parentCwd: root, cwd: outsideDir, branch: null, workspacesDir }),
       /outside|workspacesDir|not allowed/i,
       'removeWorkspace must refuse to delete a directory outside workspacesDir.',
@@ -123,14 +123,14 @@ test('removeWorkspace rejects a cwd outside workspacesDir (path traversal protec
   }
 });
 
-test('createWorkspace rejects a targetPath outside workspacesDir (path traversal protection)', () => {
+test('createWorkspace rejects a targetPath outside workspacesDir (path traversal protection)', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pi-swarm-ws-create-sec-'));
   try {
     const workspacesDir = join(root, 'workspaces', 'sw-test');
     mkdirSync(workspacesDir, { recursive: true });
     const outsideTarget = join(root, 'outside-target');
 
-    assert.throws(
+    await assert.rejects(
       () =>
         createWorkspace({
           mode: 'branch',
@@ -148,21 +148,21 @@ test('createWorkspace rejects a targetPath outside workspacesDir (path traversal
   }
 });
 
-test('createWorkspace: inherit succeeds on a non-Git directory; share and branch fail with a clear error', () => {
+test('createWorkspace: inherit succeeds on a non-Git directory; share and branch fail with a clear error', async () => {
   const root = mkdtempSync(join(tmpdir(), 'pi-swarm-nongit-'));
   try {
     const plainDir = join(root, 'plain');
     mkdirSync(plainDir, { recursive: true });
 
-    const inh = createWorkspace({ mode: 'inherit', parentCwd: plainDir, targetPath: join(root, 'unused'), branchName: 'b' });
+    const inh = await createWorkspace({ mode: 'inherit', parentCwd: plainDir, targetPath: join(root, 'unused'), branchName: 'b' });
     assert.equal(inh.workspace, 'inherit');
     assert.equal(inh.cwd, plainDir);
 
-    assert.throws(
+    await assert.rejects(
       () => createWorkspace({ mode: 'share', parentCwd: plainDir, targetPath: join(root, 'ws', 'a'), branchName: 'a' }),
       /git repository/i,
     );
-    assert.throws(
+    await assert.rejects(
       () => createWorkspace({ mode: 'branch', parentCwd: plainDir, targetPath: join(root, 'ws', 'b'), branchName: 'b' }),
       /git repository/i,
     );
