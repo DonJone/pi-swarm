@@ -22,6 +22,7 @@ const PREVIEW_CHARS = 140;
 const ELLIPSIS = '\u2026';
 const SWARM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const MEMBER_STATUSES = new Set(['working', 'waiting', 'stopped', 'killed']);
+const NODE_STATUSES = new Set(['online', 'offline', 'disabled', 'unknown']);
 const WORKSPACES = new Set(['inherit', 'share', 'branch']);
 // C0/C1 controls (except tab, LF, CR), bidi embeddings/overrides/isolates, and BOM.
 const UNSAFE_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
@@ -143,7 +144,53 @@ function listInMemorySwarms(hub, activeId) {
   return list;
 }
 
-function emptySnapshot(swarms, error = null) {
+function sanitizeNodes(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const item of raw.slice(0, 64)) {
+    if (!isPlainObject(item)) continue;
+    const id = optText(item.id, MAX_NAME_CHARS);
+    if (!id) continue;
+    const status = NODE_STATUSES.has(item.status) ? item.status : 'unknown';
+    out.push({
+      id,
+      transport: item.transport === 'ssh' ? 'ssh' : 'local',
+      host: optText(item.host, 128),
+      active_endpoint: optText(item.active_endpoint, 128),
+      status,
+      enabled: item.enabled !== false,
+      active_workers: Math.max(0, safeInt(item.active_workers, 0)),
+      max_workers: Math.max(0, safeInt(item.max_workers, 0)),
+      mem_total_mb: safeInt(item.mem_total_mb, null),
+      mem_available_mb: safeInt(item.mem_available_mb, null),
+      load_1m: Number.isFinite(Number(item.load_1m)) ? Number(Number(item.load_1m).toFixed(2)) : null,
+      latency_ms: safeInt(item.latency_ms, null),
+      tags: Array.isArray(item.tags) ? item.tags.slice(0, 16).map((t) => optText(t, 32)).filter(Boolean) : [],
+    });
+  }
+  return out;
+}
+
+function resolveHubNodes(hub, statusNodes = null) {
+  if (!hub?.nodes?.isMultiNode?.()) return null;
+  if (Array.isArray(statusNodes)) return sanitizeNodes(statusNodes);
+  if (typeof hub.nodes.getNodesSummary === 'function') {
+    const activeCounts = new Map();
+    if (hub?.swarms && typeof hub.swarms.values === 'function') {
+      for (const rt of hub.swarms.values()) {
+        for (const [name, m] of Object.entries(rt?.store?.state?.members || {})) {
+          if (name === COORDINATOR || m?.status === 'killed') continue;
+          const nid = m.node || 'local';
+          activeCounts.set(nid, (activeCounts.get(nid) || 0) + 1);
+        }
+      }
+    }
+    return sanitizeNodes(hub.nodes.getNodesSummary({ activeCounts }));
+  }
+  return null;
+}
+
+function emptySnapshot(swarms, error = null, nodes = null) {
   const snap = {
     has_swarm: false,
     active_swarm_id: null,
@@ -155,6 +202,7 @@ function emptySnapshot(swarms, error = null) {
     messages_truncated: false,
     delta: false,
     head_seq: 0,
+    ...(Array.isArray(nodes) ? { nodes } : {}),
     generated_at: new Date().toISOString(),
   };
   if (error) snap.error = sanitizeText(error, 512);
@@ -181,6 +229,7 @@ function normalizeMember(raw, stats) {
   const s = stats.get(raw.name);
   return {
     name,
+    node: optText(raw.node, MAX_NAME_CHARS) || 'local',
     model: optText(raw.model),
     status: MEMBER_STATUSES.has(raw.status) ? raw.status : 'stopped',
     parent: optText(raw.parent, MAX_NAME_CHARS),
@@ -283,9 +332,10 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
   const validFallback = activeFallback && hub?.swarms?.has?.(activeFallback) ? activeFallback : inMemory[0]?.swarm_id || null;
   const targetId = requested || sessionTarget || validFallback;
 
-  if (!targetId) return emptySnapshot([]);
+  const clusterNodes = resolveHubNodes(hub);
+  if (!targetId) return emptySnapshot([], null, clusterNodes);
   if (!SWARM_ID_RE.test(targetId) || !hub?.swarms?.has?.(targetId)) {
-    return emptySnapshot(inMemory, `Swarm "${targetId}" not found.`);
+    return emptySnapshot(inMemory, `Swarm "${targetId}" not found.`, clusterNodes);
   }
 
   let status;
@@ -298,9 +348,9 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
     const safeError = message.includes('does not exist')
       ? `Swarm "${targetId}" not found.`
       : 'Unable to load swarm status.';
-    return emptySnapshot(inMemory, safeError);
+    return emptySnapshot(inMemory, safeError, clusterNodes);
   }
-  if (!status?.swarm_id || !store) return emptySnapshot(inMemory, `Swarm "${targetId}" is not available.`);
+  if (!status?.swarm_id || !store) return emptySnapshot(inMemory, `Swarm "${targetId}" is not available.`, clusterNodes);
 
   const activeId = status.swarm_id;
   const swarms = listInMemorySwarms(hub, activeId);
@@ -323,6 +373,7 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
   }
   counts.active = counts.working + counts.waiting + counts.stopped;
 
+  const resolvedNodes = resolveHubNodes(hub, status.nodes);
   const snap = {
     has_swarm: true,
     active_swarm_id: activeId,
@@ -335,6 +386,7 @@ export function buildPanelSnapshot(hub, { swarmId = null, sessionId = null, sinc
       head_seq: headSeq,
       ...(isPlainObject(status.metrics) ? { metrics: sanitizeMetrics(status.metrics) } : {}),
     },
+    ...(Array.isArray(resolvedNodes) ? { nodes: resolvedNodes } : {}),
     members,
     counts,
     messages: [],

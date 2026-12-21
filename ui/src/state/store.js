@@ -11,6 +11,7 @@ export const TABS = Object.freeze(['workers', 'live']);
 const COORDINATOR = 'coordinator';
 const MAX_MESSAGES = 1000;
 const STATUSES = new Set(['working', 'waiting', 'stopped', 'killed']);
+const NODE_STATUSES = new Set(['online', 'offline', 'disabled', 'unknown']);
 const WORKSPACES = new Set(['inherit', 'share', 'branch']);
 const COUNT_KEYS = ['active', 'working', 'waiting', 'stopped', 'killed'];
 
@@ -49,6 +50,7 @@ function createInitialState() {
     activeSwarmId: null,
     hasSwarm: false,
     swarm: null,
+    nodes: [],
     members: [],
     counts: normalizeCounts(null),
     messages: [],
@@ -87,6 +89,7 @@ function normalizeMember(raw) {
   if (!isPlainObject(raw) || typeof raw.name !== 'string' || !raw.name) return null;
   return {
     name: raw.name,
+    node: str(raw.node, 'local'),
     model: str(raw.model),
     status: STATUSES.has(raw.status) ? raw.status : 'stopped',
     parent: str(raw.parent),
@@ -98,6 +101,25 @@ function normalizeMember(raw) {
     post_count: num(raw.post_count, 0),
     last_post_at: str(raw.last_post_at),
     last_message: str(raw.last_message),
+  };
+}
+
+function normalizeNode(raw) {
+  if (!isPlainObject(raw) || typeof raw.id !== 'string' || !raw.id) return null;
+  return {
+    id: raw.id,
+    transport: raw.transport === 'ssh' ? 'ssh' : 'local',
+    host: str(raw.host),
+    active_endpoint: str(raw.active_endpoint),
+    status: NODE_STATUSES.has(raw.status) ? raw.status : 'unknown',
+    enabled: raw.enabled !== false,
+    active_workers: Math.max(0, num(raw.active_workers, 0)),
+    max_workers: Math.max(0, num(raw.max_workers, 0)),
+    mem_total_mb: num(raw.mem_total_mb),
+    mem_available_mb: num(raw.mem_available_mb),
+    load_1m: num(raw.load_1m),
+    latency_ms: num(raw.latency_ms),
+    tags: Array.isArray(raw.tags) ? raw.tags.filter((t) => typeof t === 'string') : [],
   };
 }
 
@@ -214,6 +236,7 @@ export function createStore() {
       activeSwarmId,
       hasSwarm,
       swarm,
+      nodes: Array.isArray(snapshot.nodes) ? snapshot.nodes.map(normalizeNode).filter(Boolean) : [],
       members: hasSwarm && Array.isArray(snapshot.members) ? snapshot.members.map(normalizeMember).filter(Boolean) : [],
       counts: normalizeCounts(hasSwarm ? snapshot.counts : null),
       messages,

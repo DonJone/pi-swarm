@@ -87,7 +87,7 @@ export function withThinkingLevel(spec, level) {
   return `${base}:${normalizedLevel}`;
 }
 
-export function buildWorkerSystemPrompt({ memberName, parent, workspace, branch, swarmId, title }) {
+export function buildWorkerSystemPrompt({ memberName, parent, workspace, branch, swarmId, title, nodeId = 'local' }) {
   const workspaceNote =
     workspace === 'share'
       ? `You work in a shared-storage git worktree on branch "${branch}". Edit and test freely; land or report your branch when done.`
@@ -95,10 +95,18 @@ export function buildWorkerSystemPrompt({ memberName, parent, workspace, branch,
         ? `You work in an isolated git clone on branch "${branch}". Edit and test freely; report your path and branch when done.`
         : 'You share your parent working directory. Edit only files inside your assigned ownership boundary and do not switch branches or discard unrelated changes.';
 
+  const remoteNote =
+    nodeId && nodeId !== 'local'
+      ? branch
+        ? `You are executing on remote node "${nodeId}". Commit all code edits to branch "${branch}" before posting DONE so the coordinator can sync and merge your branch back to the hub.`
+        : `You are executing on remote node "${nodeId}".`
+      : null;
+
   return [
     '# pi-swarm Worker',
     `You are "${memberName}" in swarm "${title}" (${swarmId}). Your parent is "${parent}".`,
     workspaceNote,
+    ...(remoteNote ? [remoteNote] : []),
     '',
     '## Board Rules',
     `- Plain assistant text is NOT posted to the board. Send handoffs and final reports via \`swarm_post\` with explicit \`@mentions\` (peers \`@<name>\`, your parent \`@${parent}\`, \`@coordinator\`, or \`@all\`).`,
@@ -146,6 +154,9 @@ export class PiWorker extends EventEmitter {
     forkFromSession = null,
     socketPath,
     token,
+    nodeId = 'local',
+    prepareLaunch = null,
+    skipLocalForkExistsCheck = false,
     piBinary = resolvePiBinary(),
     extensionPath = WORKER_EXTENSION_PATH,
     requestTimeoutMs,
@@ -165,8 +176,12 @@ export class PiWorker extends EventEmitter {
     this.forkFromSession = forkFromSession;
     this.socketPath = socketPath;
     this.token = token;
+    this.nodeId = nodeId || 'local';
+    this.prepareLaunch = typeof prepareLaunch === 'function' ? prepareLaunch : null;
+    this.skipLocalForkExistsCheck = Boolean(skipLocalForkExistsCheck);
     this.piBinary = piBinary;
     this.extensionPath = extensionPath;
+    this._launchPlan = null;
 
     this.proc = null;
     this.alive = false;
@@ -288,7 +303,7 @@ export class PiWorker extends EventEmitter {
     if (this.sessionDir) {
       args.push('--session-dir', this.sessionDir);
     }
-    if (this.forkFromSession && existsSync(this.forkFromSession)) {
+    if (this.forkFromSession && (this.skipLocalForkExistsCheck || existsSync(this.forkFromSession))) {
       args.push('--fork', this.forkFromSession);
     } else if (this.sessionFile) {
       args.push('--session', this.sessionFile);
@@ -303,6 +318,7 @@ export class PiWorker extends EventEmitter {
         branch: this.branch,
         swarmId: this.swarmId,
         title: this.title,
+        nodeId: this.nodeId,
       }),
     );
     args.push('-e', this.extensionPath);
@@ -312,19 +328,35 @@ export class PiWorker extends EventEmitter {
   async start() {
     if (this.alive) return;
     const args = this.buildArgs();
-    const env = {
-      ...process.env,
-      PI_SWARM_SOCKET: this.socketPath,
+    const baseEnv = {
       PI_SWARM_ID: this.swarmId,
       PI_SWARM_MEMBER: this.memberName,
       PI_SWARM_TOKEN: this.token,
     };
 
-    this.proc = spawn(this.piBinary, args, {
-      cwd: this.cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    if (this.prepareLaunch) {
+      const plan = await this.prepareLaunch({
+        args,
+        cwd: this.cwd,
+        env: baseEnv,
+        extensionPath: this.extensionPath,
+        swarmId: this.swarmId,
+        memberName: this.memberName,
+      });
+      this._launchPlan = plan;
+      this.proc = spawn(plan.command, plan.spawnArgs, plan.spawnOptions);
+    } else {
+      const env = {
+        ...process.env,
+        PI_SWARM_SOCKET: this.socketPath,
+        ...baseEnv,
+      };
+      this.proc = spawn(this.piBinary, args, {
+        cwd: this.cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    }
     this.alive = true;
     this.killing = false;
     this.stderrTail = '';
@@ -350,10 +382,13 @@ export class PiWorker extends EventEmitter {
       const spawnErr =
         err?.code === 'ENOENT'
           ? new Error(
-              `pi CLI executable "${this.piBinary}" was not found (ENOENT). Install pi CLI or set PI_SWARM_PI_BIN.`,
+              this._launchPlan?.remote
+                ? `SSH executable "${this._launchPlan.command}" was not found (ENOENT) for node "${this.nodeId}".`
+                : `pi CLI executable "${this.piBinary}" was not found (ENOENT). Install pi CLI or set PI_SWARM_PI_BIN.`,
             )
           : err;
       this.#rejectAllPending(spawnErr);
+      void this._launchPlan?.cleanup?.().catch(() => {});
       this.emit('exit', {
         code: null,
         signal: null,
@@ -386,6 +421,7 @@ export class PiWorker extends EventEmitter {
         ? 'Worker killed'
         : `Worker exited (code=${code}, signal=${signal})${this.stderrTail ? `: ${this.stderrTail.trim().slice(-400)}` : ''}`;
       this.#rejectAllPending(new Error(errMsg));
+      void this._launchPlan?.cleanup?.().catch(() => {});
       this.emit('exit', {
         code,
         signal,
@@ -667,6 +703,9 @@ export class PiWorker extends EventEmitter {
     const waitMs = (ms) => new Promise((resolve) => setTimeout(() => resolve('timeout'), ms));
     const r1 = await Promise.race([exited.then(() => 'exited'), waitMs(3000)]);
     if (r1 === 'timeout' && this.alive) {
+      if (this._launchPlan?.forceKillRemote) {
+        await this._launchPlan.forceKillRemote('TERM').catch(() => {});
+      }
       try {
         proc.kill('SIGTERM');
       } catch {
@@ -674,6 +713,9 @@ export class PiWorker extends EventEmitter {
       }
       const r2 = await Promise.race([exited.then(() => 'exited'), waitMs(2000)]);
       if (r2 === 'timeout' && this.alive) {
+        if (this._launchPlan?.forceKillRemote) {
+          await this._launchPlan.forceKillRemote('KILL').catch(() => {});
+        }
         try {
           proc.kill('SIGKILL');
         } catch {
@@ -682,6 +724,7 @@ export class PiWorker extends EventEmitter {
         await Promise.race([exited, waitMs(1000)]);
       }
     }
+    await this._launchPlan?.cleanup?.().catch(() => {});
   }
 
   #rejectAllPending(err) {

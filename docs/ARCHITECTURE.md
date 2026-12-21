@@ -1,6 +1,6 @@
 # Architecture overview
 
-Pi Swarm is a Model Context Protocol (MCP) server that orchestrates local `pi` CLI worker processes over a shared message board.
+Pi Swarm is a Model Context Protocol (MCP) server that orchestrates local and remote SSH `pi` CLI worker processes over a shared message board.
 
 ## Component overview
 
@@ -19,28 +19,42 @@ Coordinator (Antigravity or any MCP client)
 +-----------------------------------------------------------+
 |                 SwarmHub (src/hub.mjs)                      |
 |  Core orchestrator. Owns swarm lifecycle, member roster,    |
-|  routing, and wait/wake logic.                              |
+|  routing, node scheduling, Git sync, and wait/wake logic.   |
 +------------------+--------------------+---------------------+
          |          |                   |
          v          v                   v
 +----------------+ +----------------+ +------------------------+
-| BoardStore     | | IPC server     | | Workspace manager       |
-| (board-store   | | (ipc-server    | | (workspace.mjs)         |
-| .mjs)          | | .mjs)          | |                          |
-| Append-only    | | Local socket   | | Creates and removes      |
-| board log and  | | or named pipe  | | inherit/share/branch     |
-| member roster, | | so worker      | | workspaces (shared dir,  |
-| persisted to   | | processes can  | | Git worktree, isolated   |
-| disk.          | | reach the hub. | | Git clone).               |
-+----------------+ +----------------+ +------------------------+
+| BoardStore     | | IPC server     | | NodeRegistry           |
+| (board-store   | | (ipc-server    | | (nodes.mjs)            |
+| .mjs)          | | .mjs)          | | Selects local or SSH   |
+| Append-only    | | Local socket / | | nodes by load, free    |
+| board log and  | | named pipe +   | | RAM, tags, or pin.     |
+| member roster, | | on-demand HTTP | | Runs live RAM/load     |
+| persisted to   | | TCP for remote | | probes across nodes.   |
+| disk.          | | SSH workers.   | +-----------+------------+
++----------------+ +----------------+             |
+                                      +-----------+-----------+
+                                      |                       |
+                                      v                       v
+                            +-------------------+   +-------------------+
+                            | LocalNodeDriver   |   | SshNodeDriver     |
+                            | (drivers/local-   |   | (drivers/ssh-     |
+                            |  driver.mjs)      |   |  driver.mjs)      |
+                            | Local spawn +     |   | SSH ControlMaster |
+                            | workspace.mjs     |   | + LAN/FRP failover|
+                            | worktrees/clones. |   | + -R IPC tunnel   |
+                            +-------------------+   | + Git push/fetch  |
+                                                    | + ext auto-stage  |
+                                                    | + remote PID kill |
+                                                    +-------------------+
          |
          v
 +-----------------------------------------------------------+
 |                PiWorker RPC (pi-worker.mjs)                 |
 |  Spawns and manages one `pi --mode rpc` subprocess per      |
-|  worker. Frames requests and responses as line-delimited    |
-|  JSON. Loads worker-extension.ts into each worker so it     |
-|  gets the swarm, swarm_post, and swarm_read tools.          |
+|  worker (locally or over SSH stdio). Frames requests and    |
+|  responses as line-delimited JSON. Loads worker-extension.ts|
+|  into each worker so it gets swarm, swarm_post, swarm_read. |
 +-----------------------------------------------------------+
          |
          v
@@ -85,11 +99,21 @@ Each swarm stores state under its data directory (`--data-dir` or `PI_SWARM_DATA
 - `swarms/<swarm_id>/sessions/<member>.jsonl`: native `pi` session files, one per worker.
 - `workspaces/<swarm_id>/<member>/`: isolated `share` (Git worktree) or `branch` (Git clone) workspaces.
 
-## Cross-platform IPC
+## Cross-platform and cross-network IPC
 
-The coordinator process and worker subprocesses communicate with the hub over local IPC:
+The coordinator process and worker subprocesses communicate with the hub over dual-mode IPC:
 
-- Windows: a named pipe.
-- POSIX: a Unix domain socket, with a short, hashed fallback path under the system temporary directory when the natural path would exceed platform length limits. The socket file is created with owner-only permissions.
+- Local workers on Windows: a named pipe.
+- Local workers on POSIX: a Unix domain socket, with a short, hashed fallback path under the system temporary directory when the natural path would exceed platform length limits. The socket file is created with owner-only permissions (`0600`).
+- Remote SSH workers: an on-demand HTTP TCP listener authenticated by the same per-worker `x-pi-swarm-token` header. By default (`ipc.mode = "tunnel"`), the hub binds to `127.0.0.1:0` and allocates an encrypted OpenSSH reverse tunnel (`ssh -O forward -R 127.0.0.1:0:127.0.0.1:<port>`) over the node's persistent `ControlMaster`. This works across LAN, NAT, FRP, and VPNs without opening firewall ports on the hub. Direct LAN TCP (`ipc.mode = "tcp"`) is also supported.
+
+## Multi-node execution and Git synchronization
+
+When no remote nodes are configured, Pi Swarm runs on a single implicit `local` node. When one or more SSH nodes are configured (`nodes.json`, `--nodes-file`, `PI_SWARM_NODES_FILE`, or `PI_SWARM_NODES`), `include_local` defaults to `false` so a low-RAM hub machine stays lightweight and offloads all workers to remote nodes.
+
+- **Multi-endpoint failover**: Each SSH node can list ordered `endpoints` (for example, a fast LAN address first and an FRP relay address second). If the primary endpoint is unreachable, `SshNodeDriver` fails over automatically.
+- **Zero-clone remote setup**: Remote nodes only need SSH access, Git, and the `pi` CLI. The hub stages `src/worker-extension.ts` automatically by content hash into the remote node's extension cache.
+- **Unidirectional Git sync**: All Git traffic runs over the hub-to-node SSH connection (the hub machine never needs inbound SSH enabled). Before provisioning remote `share`/`branch` workspaces, the hub optionally captures uncommitted local edits into a dangling snapshot commit using an isolated temporary `GIT_INDEX_FILE` (`sync_dirty = "snapshot"`), pushes the ref to a managed bare mirror on the remote node, and creates an isolated worktree or clone. Calling `swarm(action="sync")` (or `kill`, which performs a best-effort pre-kill fetch) pulls remote worker branches back into the hub's local Git repository for `git diff` and `git merge`.
+- **Orphan process prevention**: Each remote worker records its PID before `exec`ing `pi`, so force-kills on timeout or `kill` terminate the remote process cleanly.
 
 See [docs/CONFIGURATION.md](CONFIGURATION.md#troubleshooting) for troubleshooting steps.

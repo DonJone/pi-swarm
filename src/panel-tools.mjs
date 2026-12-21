@@ -329,6 +329,7 @@ export function registerPanelTools(mcp, hub) {
       thinking: { type: 'string', enum: [...THINKING_LEVELS_LIST], description: 'Optional thinking level shortcut.' },
       fork: { type: 'string', description: 'Existing worker whose session to fork.' },
       workspace: { type: 'string', enum: WORKSPACES, description: 'inherit (default), share, or branch.' },
+      node: { type: 'string', description: 'Optional target node ID or "@tag" (omit for automatic scheduling).' },
       repo_root: { type: 'string', description: 'Repository path used when a new swarm is created.' },
     },
     ['name', 'brief'],
@@ -345,6 +346,7 @@ export function registerPanelTools(mcp, hub) {
         thinking: optString(a.thinking, 32),
         fork: optString(a.fork, 64),
         workspace: WORKSPACES.includes(a.workspace) ? a.workspace : null,
+        node: optString(a.node, 64),
         repoRoot: optString(a.repo_root),
       }),
   );
@@ -407,8 +409,15 @@ export function registerPanelTools(mcp, hub) {
     {
       all: { type: 'boolean', description: 'List all models, not only the short list.' },
       search: { type: 'string', description: 'Optional filter text.' },
+      node: { type: 'string', description: 'Optional node ID to query models from.' },
     },
     [],
-    (a) => hub.handleAction({ action: 'models', all: a.all === true, search: optString(a.search, 200) || '' }),
+    (a) =>
+      hub.handleAction({
+        action: 'models',
+        all: a.all === true,
+        search: optString(a.search, 200) || '',
+        node: optString(a.node, 64),
+      }),
   );
 }

@@ -476,10 +476,10 @@ export function bootPanel(root = document) {
       return mutate('Cannot post', () => call('swarm_ui_post', { swarm_id: swarmArg(), text: body }));
     },
     addWorker(params = {}) {
-      const { name, brief, n, tasks, model, fork, workspace, repo_root: repoRoot } = params;
+      const { name, brief, n, tasks, model, fork, workspace, node, repo_root: repoRoot } = params;
       return mutate(
         'Cannot add worker',
-        () => call('swarm_ui_add', { swarm_id: swarmArg(), name, brief, n, tasks, model, fork, workspace, repo_root: repoRoot }),
+        () => call('swarm_ui_add', { swarm_id: swarmArg(), name, brief, n, tasks, model, fork, workspace, node, repo_root: repoRoot }),
         () => `Added ${name || 'worker'}.`,
       );
     },

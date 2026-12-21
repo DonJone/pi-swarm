@@ -3,7 +3,6 @@
  * Four member states: waiting, working, stopped, killed.
  * Actions: status, models, add, model, kill, title (+ board post, read, wait).
  */
-import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
@@ -15,6 +14,7 @@ import {
   listStoredSwarms,
 } from './board-store.mjs';
 import { COORDINATOR, SYSTEM, isBlockedMessage, validateWorkerName } from './mentions.mjs';
+import { NodeRegistry } from './nodes.mjs';
 import {
   PiWorker,
   normalizeThinkingLevel,
@@ -22,7 +22,7 @@ import {
   resolvePiBinary,
   withThinkingLevel,
 } from './pi-worker.mjs';
-import { WORKSPACE_MODES, createWorkspace, removeWorkspace } from './workspace.mjs';
+import { WORKSPACE_MODES } from './workspace.mjs';
 
 export const DEFAULT_WAIT_SECONDS = 90;
 // Stay well below Antigravity's 180s MCP tool-call hard timeout.
@@ -78,6 +78,8 @@ export class SwarmHub {
     extensionPath = undefined,
     requestTimeoutMs = undefined,
     abortGraceMs = undefined,
+    nodesConfig = null,
+    nodesFile = null,
   } = {}) {
     this.dataDir = dataDir;
     // Hub-wide default model (CLI --default-model or PI_SWARM_DEFAULT_MODEL), used when a
@@ -93,11 +95,20 @@ export class SwarmHub {
     this.requestTimeoutMs = requestTimeoutMs;
     this.abortGraceMs = abortGraceMs;
     this.socketPath = null;
+    this.ipcServer = null;
     // Hard cap on total non-killed workers per swarm; batch size for parallel worker boot;
     // FIFO cap on concurrently-running worker turns (default 16; 0 = unlimited).
     this.maxWorkers = positiveIntEnv('PI_SWARM_MAX_WORKERS', 128);
     this.spawnConcurrency = positiveIntEnv('PI_SWARM_SPAWN_CONCURRENCY', 8);
     this.maxConcurrentTurns = nonNegativeIntEnv('PI_SWARM_MAX_CONCURRENT_TURNS', 16);
+
+    this.nodes = new NodeRegistry({
+      dataDir,
+      nodesConfig,
+      nodesFile,
+      piBinary: this.piBinary,
+      defaultMaxWorkers: this.maxWorkers,
+    });
 
     /** @type {Map<string, { store: SwarmStore, workers: Map<string, PiWorker>, pendingWake: Map<string, number>, pendingModelSwitch: Map<string, { model: string, reason: string | null }>, waiters: Set<object> }>} */
     this.swarms = new Map();
@@ -110,6 +121,25 @@ export class SwarmHub {
 
   setSocketPath(socketPath) {
     this.socketPath = socketPath;
+  }
+
+  setIpcServer(ipcServer) {
+    this.ipcServer = ipcServer;
+    if (ipcServer?.socketPath) {
+      this.socketPath = ipcServer.socketPath;
+    }
+  }
+
+  #activeCountsByNode() {
+    const counts = new Map();
+    for (const runtime of this.swarms.values()) {
+      for (const [name, m] of Object.entries(runtime.store.state.members)) {
+        if (name === COORDINATOR || m.status === 'killed') continue;
+        const nodeId = m.node || 'local';
+        counts.set(nodeId, (counts.get(nodeId) || 0) + 1);
+      }
+    }
+    return counts;
   }
 
   authenticateWorker(token) {
@@ -444,6 +474,7 @@ export class SwarmHub {
     thinking = null,
     fork = null,
     workspace = null,
+    node = null,
     title = null,
     repoRoot = null,
     fresh = false,
@@ -457,8 +488,10 @@ export class SwarmHub {
           return this.listActiveSwarms();
         }
         return this.getStatus({ swarmId, sessionId });
+      case 'nodes':
+        return this.listNodes({ refresh: true });
       case 'models':
-        return this.listModels({ all: Boolean(all), search });
+        return this.listModels({ all: Boolean(all), search, node });
       case 'title':
         if (requester !== COORDINATOR) {
           throw new Error('Only coordinator can set the swarm title.');
@@ -477,6 +510,7 @@ export class SwarmHub {
           thinking,
           fork,
           workspace,
+          node,
           title,
           repoRoot,
           fresh: Boolean(fresh),
@@ -491,6 +525,16 @@ export class SwarmHub {
           thinking,
           reason,
         });
+      case 'sync':
+        if (requester !== COORDINATOR) {
+          throw new Error('Only coordinator can sync remote worker branches.');
+        }
+        return this.syncWorker({
+          swarmId,
+          sessionId,
+          name,
+          all: Boolean(all),
+        });
       case 'kill':
         return this.killWorker({
           swarmId,
@@ -500,7 +544,7 @@ export class SwarmHub {
           all: Boolean(all),
         });
       default:
-        throw new Error(`Unknown swarm action "${action}". Use: status, models, add, model, kill, title.`);
+        throw new Error(`Unknown swarm action "${action}". Use: status, nodes, models, add, model, sync, kill, title.`);
     }
   }
 
@@ -528,19 +572,42 @@ export class SwarmHub {
     };
   }
 
-  listModels({ all = false, search = '' } = {}) {
-    const args = ['--list-models'];
-    if (!all && typeof search === 'string' && search.trim()) {
-      args.push(search.trim());
-    }
-    const output = execFileSync(this.piBinary, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 15_000,
-    });
+  async listNodes({ refresh = true } = {}) {
+    const activeCounts = this.#activeCountsByNode();
+    const nodes = await this.nodes.probeAll({ force: refresh, activeCounts });
     return {
+      multi_node: this.nodes.isMultiNode(),
+      policy: this.nodes.policy,
+      sync_dirty: this.nodes.syncDirty,
+      ipc_mode: this.nodes.ipcConfig.mode,
+      nodes,
+    };
+  }
+
+  async listModels({ all = false, search = '', node = null } = {}) {
+    let driver = null;
+    if (typeof node === 'string' && node.trim() && node.trim().toLowerCase() !== 'auto') {
+      driver = this.nodes.getDriver(node);
+      if (!driver) {
+        throw new Error(`Unknown node "${node}". Configured nodes: ${this.nodes.order.join(', ')}.`);
+      }
+    } else {
+      const localDriver = this.nodes.getDriver('local');
+      if (localDriver && localDriver.config.enabled !== false && localDriver.config.max_workers > 0) {
+        driver = localDriver;
+      } else {
+        driver = await this.nodes.selectNode({
+          activeCounts: this.#activeCountsByNode(),
+          probeBeforeSelect: true,
+        });
+      }
+    }
+
+    const raw = await driver.listModels({ all: Boolean(all), search });
+    return {
+      node: driver.id,
       default_model: this.defaultModel || DEFAULT_MODEL,
-      raw: output.trim(),
+      raw,
     };
   }
 
@@ -592,7 +659,7 @@ export class SwarmHub {
     return defaultFn ? defaultFn() : baseFallback;
   }
 
-  #resolveForkSession(store, fork) {
+  #resolveForkSource(store, fork) {
     if (!fork) return null;
     const forkName = String(fork).trim().toLowerCase();
     if (forkName === COORDINATOR) {
@@ -604,7 +671,12 @@ export class SwarmHub {
     if (!src || !src.session_file) {
       throw new Error(`Cannot fork from "${fork}": no pi session file found.`);
     }
-    return src.session_file;
+    const nodeId = src.node || 'local';
+    const driver = this.nodes.getDriver(nodeId);
+    if (!driver) {
+      throw new Error(`Cannot fork from "${fork}": source node "${nodeId}" is not configured.`);
+    }
+    return { nodeId, driver, sessionFile: src.session_file };
   }
 
   /**
@@ -622,11 +694,12 @@ export class SwarmHub {
     thinking = null,
     fork = null,
     workspace = null,
+    node = null,
     title = null,
     repoRoot = null,
     fresh = false,
   }) {
-    if (!this.socketPath) {
+    if (!this.socketPath && !this.ipcServer) {
       throw new Error('Hub IPC server is not started.');
     }
 
@@ -677,6 +750,7 @@ export class SwarmHub {
         ? normalizeThinkingLevel(thinking)
         : null;
     const topWorkspace = workspace || 'inherit';
+    const topNode = typeof node === 'string' && node.trim() ? node.trim() : null;
     if (!WORKSPACE_MODES.includes(topWorkspace)) {
       throw new Error(`Invalid workspace mode "${topWorkspace}". Use "inherit", "share", or "branch".`);
     }
@@ -703,6 +777,7 @@ export class SwarmHub {
             model: topModel,
             thinking: topThinking,
             workspace: topWorkspace,
+            node: topNode,
             fork,
           });
         } else if (rawItem && typeof rawItem === 'object' && !Array.isArray(rawItem)) {
@@ -733,6 +808,7 @@ export class SwarmHub {
                 ? null
                 : topThinking;
           const itemWorkspace = rawItem.workspace || topWorkspace;
+          const itemNode = typeof rawItem.node === 'string' && rawItem.node.trim() ? rawItem.node.trim() : topNode;
           const itemFork = rawItem.fork !== undefined && rawItem.fork !== null ? rawItem.fork : fork;
           specs.push({
             rawName: resolvedRawName,
@@ -740,6 +816,7 @@ export class SwarmHub {
             model: itemModel || topModel,
             thinking: itemThinking,
             workspace: itemWorkspace,
+            node: itemNode,
             fork: itemFork,
           });
         } else {
@@ -754,6 +831,7 @@ export class SwarmHub {
           model: topModel,
           thinking: topThinking,
           workspace: topWorkspace,
+          node: topNode,
           fork,
         });
       }
@@ -764,6 +842,7 @@ export class SwarmHub {
         model: topModel,
         thinking: topThinking,
         workspace: topWorkspace,
+        node: topNode,
         fork,
       });
     }
@@ -785,7 +864,7 @@ export class SwarmHub {
         baseFallback: store.state.default_model || DEFAULT_MODEL,
         defaultFn: () => this.#resolveDefaultWorkerModel(store, parentName),
       });
-      spec.forkFromSession = this.#resolveForkSession(store, spec.fork);
+      spec.forkSource = this.#resolveForkSource(store, spec.fork);
       validatedNames.add(check.normalized);
     }
 
@@ -796,25 +875,65 @@ export class SwarmHub {
       );
     }
 
+    // Assign target nodes up front using live/cached cluster counts so parallel batches balance cleanly.
+    const plannedCounts = this.#activeCountsByNode();
+    const parentNodeForHelper = parentName === COORDINATOR ? null : parentMember.node || 'local';
+    if (this.nodes.hasRemoteNodes) {
+      await this.nodes.probeAll({ force: false, activeCounts: plannedCounts });
+    }
+    for (const spec of specs) {
+      const driver = await this.nodes.selectNode({
+        requestedNode: spec.node,
+        parentNodeId: parentNodeForHelper,
+        workspace: spec.workspace,
+        forkNodeId: spec.forkSource?.nodeId || null,
+        activeCounts: plannedCounts,
+        probeBeforeSelect: false,
+      });
+      spec.driver = driver;
+      plannedCounts.set(driver.id, (plannedCounts.get(driver.id) || 0) + 1);
+    }
+
     // Provision workspaces and append briefs in deterministic order, then start processes in parallel.
     const prepared = [];
     try {
       for (const spec of specs) {
+        const driver = spec.driver;
         const branchName = `pi-swarm/${shortSwarmSlug(store.swarmId)}/${spec.name}`;
-        const provisioned = await createWorkspace({
+        // If parent is on a different remote node, sync from the hub's local repo_root instead of another host's remote path.
+        const effectiveParentCwd =
+          parentNodeForHelper && parentNodeForHelper !== driver.id ? store.state.repo_root : parentMember.cwd;
+        const provisioned = await driver.provisionWorkspace({
+          swarmId: store.swarmId,
+          workerName: spec.name,
           mode: spec.workspace,
-          parentCwd: parentMember.cwd,
+          localRepoRoot: store.state.repo_root,
+          parentCwd: effectiveParentCwd,
+          parentNodeId: parentNodeForHelper,
           targetPath: store.workspacePathFor(spec.name),
           branchName,
-          workspacesDir: store.workspacesDir,
+          localWorkspacesDir: store.workspacesDir,
+          syncDirty: this.nodes.syncDirty,
+        });
+
+        const session = await driver.prepareSession({
+          swarmId: store.swarmId,
+          workerName: spec.name,
+          localSessionsDir: store.sessionsDir,
+          forkSource: spec.forkSource,
         });
 
         store.addMember(spec.name, {
           parent: parentName,
+          node: driver.id,
           model: spec.resolvedModel,
           workspace: provisioned.workspace,
           cwd: provisioned.cwd,
           branch: provisioned.branch,
+          remote_mirror: provisioned.remoteMirrorPath || null,
+          base_sha: provisioned.baseSha || null,
+          session_dir: session.sessionDir,
+          session_file: session.sessionFile,
           status: 'working',
           last_read_seq: store.headSeq,
           last_nudged_seq: store.headSeq,
@@ -822,39 +941,48 @@ export class SwarmHub {
 
         const briefText = spec.brief.toLowerCase().includes(`@${spec.name}`) ? spec.brief : `@${spec.name} ${spec.brief}`;
         const postEntry = store.appendPost(parentName, briefText);
-        prepared.push({ spec, provisioned, postEntry });
+        prepared.push({ spec, driver, provisioned, session, postEntry, effectiveParentCwd });
       }
     } catch (err) {
-      for (const { spec, provisioned } of prepared) {
+      for (const { spec, driver, provisioned, effectiveParentCwd } of prepared) {
         delete store.state.members[spec.name];
-        await removeWorkspace({
-          workspace: provisioned.workspace,
-          parentCwd: parentMember.cwd,
-          cwd: provisioned.cwd,
-          branch: provisioned.branch,
-          workspacesDir: store.workspacesDir,
-        });
+        await driver
+          .removeWorkspace({
+            swarmId: store.swarmId,
+            workerName: spec.name,
+            workspace: provisioned.workspace,
+            parentCwd: effectiveParentCwd,
+            cwd: provisioned.cwd,
+            branch: provisioned.branch,
+            localWorkspacesDir: store.workspacesDir,
+            remoteMirrorPath: provisioned.remoteMirrorPath,
+          })
+          .catch(() => {});
       }
       if (prepared.length > 0) store.saveMembers();
       throw err;
     }
 
-    const results = await this.#settleInBatches(prepared, this.spawnConcurrency, ({ spec, provisioned, postEntry }) =>
-      this.#bootPreparedWorker({
-        runtime,
-        parentCwd: parentMember.cwd,
-        workerName: spec.name,
-        provisioned,
-        postEntry,
-        forkFromSession: spec.forkFromSession,
-      }),
+    const results = await this.#settleInBatches(
+      prepared,
+      this.spawnConcurrency,
+      ({ spec, driver, provisioned, session, postEntry, effectiveParentCwd }) =>
+        this.#bootPreparedWorker({
+          runtime,
+          driver,
+          parentCwd: effectiveParentCwd,
+          workerName: spec.name,
+          provisioned,
+          session,
+          postEntry,
+        }),
     );
 
     const firstFailure = results.find((r) => r.status === 'rejected');
     if (firstFailure) {
       // Roll back siblings started in this failed batch to prevent orphan worker processes.
       await Promise.allSettled(
-        prepared.map(async ({ spec, provisioned }, idx) => {
+        prepared.map(async ({ spec, driver, provisioned, effectiveParentCwd }, idx) => {
           if (results[idx].status !== 'fulfilled') return;
           const live = runtime.workers.get(spec.name);
           if (live) {
@@ -869,13 +997,18 @@ export class SwarmHub {
           runtime.pendingWake.delete(spec.name);
           runtime.pendingModelSwitch.delete(spec.name);
           delete store.state.members[spec.name];
-          await removeWorkspace({
-            workspace: provisioned.workspace,
-            parentCwd: parentMember.cwd,
-            cwd: provisioned.cwd,
-            branch: provisioned.branch,
-            workspacesDir: store.workspacesDir,
-          });
+          await driver
+            .removeWorkspace({
+              swarmId: store.swarmId,
+              workerName: spec.name,
+              workspace: provisioned.workspace,
+              parentCwd: effectiveParentCwd,
+              cwd: provisioned.cwd,
+              branch: provisioned.branch,
+              localWorkspacesDir: store.workspacesDir,
+              remoteMirrorPath: provisioned.remoteMirrorPath,
+            })
+            .catch(() => {});
         }),
       );
       store.saveMembers();
@@ -900,20 +1033,25 @@ export class SwarmHub {
     return results;
   }
 
-  async #bootPreparedWorker({ runtime, parentCwd, workerName, provisioned, postEntry, forkFromSession }) {
+  async #bootPreparedWorker({ runtime, driver, parentCwd, workerName, provisioned, session, postEntry }) {
     const { store } = runtime;
     try {
-      await this.#startProcess(runtime, workerName, forkFromSession);
+      await this.#startProcess(runtime, workerName, session.forkFromSession, session.skipLocalForkExistsCheck);
     } catch (err) {
       delete store.state.members[workerName];
       store.saveMembers();
-      await removeWorkspace({
-        workspace: provisioned.workspace,
-        parentCwd,
-        cwd: provisioned.cwd,
-        branch: provisioned.branch,
-        workspacesDir: store.workspacesDir,
-      });
+      await driver
+        .removeWorkspace({
+          swarmId: store.swarmId,
+          workerName,
+          workspace: provisioned.workspace,
+          parentCwd,
+          cwd: provisioned.cwd,
+          branch: provisioned.branch,
+          localWorkspacesDir: store.workspacesDir,
+          remoteMirrorPath: provisioned.remoteMirrorPath,
+        })
+        .catch(() => {});
       throw err;
     }
 
@@ -924,20 +1062,28 @@ export class SwarmHub {
       swarm_id: store.swarmId,
       name: workerName,
       parent: m.parent,
+      node: m.node || 'local',
       model: m.model,
       workspace: m.workspace,
       cwd: m.cwd,
       branch: m.branch,
+      ...(provisioned.dirtySnapshot ? { dirty_snapshot: true } : {}),
       status: m.status,
       brief_seq: postEntry.seq,
     };
   }
 
-  async #startProcess(runtime, workerName, forkFromSession = null) {
+  async #startProcess(runtime, workerName, forkFromSession = null, skipLocalForkExistsCheck = false) {
     const { store, workers } = runtime;
     const member = store.state.members[workerName];
     if (!member || member.status === 'killed') {
       throw new Error(`Member "${workerName}" cannot be started.`);
+    }
+
+    const nodeId = member.node || 'local';
+    const driver = this.nodes.getDriver(nodeId);
+    if (!driver) {
+      throw new Error(`Node "${nodeId}" for worker "${workerName}" is not configured in this hub.`);
     }
 
     for (const [tok, info] of this.tokens.entries()) {
@@ -954,16 +1100,24 @@ export class SwarmHub {
       title: store.state.title,
       memberName: workerName,
       parent: member.parent,
+      nodeId: driver.id,
       workspace: member.workspace,
       branch: member.branch,
       cwd: member.cwd,
       model: member.model,
-      sessionDir: store.sessionsDir,
+      sessionDir: member.session_dir || store.sessionsDir,
       sessionFile: member.session_file,
       forkFromSession,
+      skipLocalForkExistsCheck: skipLocalForkExistsCheck || driver.transport === 'ssh',
       socketPath: this.socketPath,
       token,
-      piBinary: this.piBinary,
+      piBinary: driver.piBinary || this.piBinary,
+      prepareLaunch: (ctx) =>
+        driver.prepareWorkerLaunch({
+          ...ctx,
+          ipcServer: this.ipcServer,
+          socketPath: this.socketPath,
+        }),
       ...(this.extensionPath ? { extensionPath: this.extensionPath } : {}),
       ...(this.requestTimeoutMs != null ? { requestTimeoutMs: this.requestTimeoutMs } : {}),
       ...(this.abortGraceMs != null ? { abortGraceMs: this.abortGraceMs } : {}),
@@ -1421,6 +1575,7 @@ export class SwarmHub {
 
       members.push({
         name,
+        node: m.node || 'local',
         model: m.model,
         status,
         parent: m.parent,
@@ -1432,6 +1587,7 @@ export class SwarmHub {
       });
     }
 
+    const activeCounts = this.#activeCountsByNode();
     return {
       swarm_id: store.swarmId,
       title: store.state.title,
@@ -1440,6 +1596,12 @@ export class SwarmHub {
       ...(store.state.owner_session ? { owner_session: store.state.owner_session } : {}),
       head_seq: store.headSeq,
       members,
+      ...(this.nodes.isMultiNode()
+        ? {
+            nodes: this.nodes.getNodesSummary({ activeCounts }),
+            node_policy: this.nodes.policy,
+          }
+        : {}),
       metrics: {
         turns_completed: runtime.metrics.turns_completed,
         turns_failed: runtime.metrics.turns_failed,
@@ -1596,6 +1758,60 @@ export class SwarmHub {
   }
 
   /**
+   * Fetch committed Git branches from one or all remote workers back into the Hub's local repository.
+   */
+  async syncWorker({ swarmId = null, sessionId = null, name = null, all = false } = {}) {
+    const runtime = this.#requireSwarm(swarmId, sessionId);
+    const { store } = runtime;
+
+    if (all) {
+      const targets = Object.entries(store.state.members)
+        .filter(([memberName, m]) => memberName !== COORDINATOR && m.status !== 'killed' && m.branch)
+        .map(([memberName]) => memberName);
+      const results = await Promise.all(
+        targets.map(async (memberName) => {
+          try {
+            return await this.syncWorker({ swarmId: store.swarmId, name: memberName });
+          } catch (err) {
+            return {
+              swarm_id: store.swarmId,
+              name: memberName,
+              synced: false,
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        }),
+      );
+      return { swarm_id: store.swarmId, synced_all: true, results };
+    }
+
+    const workerName = String(name || '').trim().toLowerCase();
+    const member = store.state.members[workerName];
+    if (!member || workerName === COORDINATOR) {
+      throw new Error(`Unknown worker "${name}". Pass a worker "name" or "all": true.`);
+    }
+    const driver = this.nodes.getDriver(member.node || 'local');
+    if (!driver) {
+      throw new Error(`Node "${member.node}" for worker "${workerName}" is not configured.`);
+    }
+    const res = await driver.syncWorkspaceBack({
+      swarmId: store.swarmId,
+      workerName,
+      localRepoRoot: store.state.repo_root,
+      workspace: member.workspace,
+      cwd: member.cwd,
+      branch: member.branch,
+      remoteMirrorPath: member.remote_mirror,
+      baseSha: member.base_sha,
+    });
+    return {
+      swarm_id: store.swarmId,
+      name: workerName,
+      ...res,
+    };
+  }
+
+  /**
    * Permanently terminate a worker (and delete its own workspace).
    * Killing a worker does not kill its helpers.
    */
@@ -1644,24 +1860,52 @@ export class SwarmHub {
     runtime.pendingWake.delete(workerName);
     runtime.pendingModelSwitch.delete(workerName);
 
+    const driver = this.nodes.getDriver(member.node || 'local');
+
+    // Best-effort auto-fetch of remote worker's committed branch before removing remote workspace.
+    let preKillSync = null;
+    if (driver && driver.transport === 'ssh' && member.branch && store.state.repo_root) {
+      try {
+        preKillSync = await driver.syncWorkspaceBack({
+          swarmId: store.swarmId,
+          workerName,
+          localRepoRoot: store.state.repo_root,
+          workspace: member.workspace,
+          cwd: member.cwd,
+          branch: member.branch,
+          remoteMirrorPath: member.remote_mirror,
+          baseSha: member.base_sha,
+        });
+      } catch (err) {
+        preKillSync = { synced: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
     store.updateMember(workerName, { status: 'killed', activity: null });
 
     const parentCwd = store.state.members[member.parent]?.cwd || store.state.repo_root;
-    const workspaceCleanup = await removeWorkspace({
-      workspace: member.workspace,
-      parentCwd,
-      cwd: member.cwd,
-      branch: member.branch,
-      workspacesDir: store.workspacesDir,
-    });
+    const workspaceCleanup = driver
+      ? await driver.removeWorkspace({
+          swarmId: store.swarmId,
+          workerName,
+          workspace: member.workspace,
+          parentCwd,
+          cwd: member.cwd,
+          branch: member.branch,
+          localWorkspacesDir: store.workspacesDir,
+          remoteMirrorPath: member.remote_mirror,
+        })
+      : { removed: false };
 
     this.#notifyWaiters(runtime);
 
     return {
       swarm_id: store.swarmId,
       name: workerName,
+      node: member.node || 'local',
       status: 'killed',
       ...(workspaceCleanup.removed ? { workspace_removed: true } : {}),
+      ...(preKillSync ? { sync: preKillSync } : {}),
     };
   }
 
@@ -1690,5 +1934,6 @@ export class SwarmHub {
     }
     this.tokens.clear();
     await Promise.allSettled(kills);
+    await this.nodes.close().catch(() => {});
   }
 }

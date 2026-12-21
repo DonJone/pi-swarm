@@ -60,6 +60,12 @@ function parsePiBin(argv) {
   return resolvePiBinary(parseFlag(argv, '--pi-bin') || undefined);
 }
 
+function parseNodesFile(argv) {
+  const explicit = parseFlag(argv, '--nodes-file');
+  if (explicit !== null) return explicit;
+  return process.env.PI_SWARM_NODES_FILE || null;
+}
+
 function extractSessionId(args, ctx) {
   if (typeof args?.session_id === 'string' && args.session_id.trim()) {
     return args.session_id.trim();
@@ -79,12 +85,14 @@ export function registerSwarmTools(mcp, hub) {
     {
       name: 'swarm',
       description:
-        `Manage the pi-swarm of local pi workers (base model "${hub.defaultModel || DEFAULT_MODEL || 'pi CLI default'}"; default thinking tiers when omitted: direct workers=${DEFAULT_WORKER_THINKING}, nested helpers=${DEFAULT_HELPER_THINKING}; override freely via thinking/model) aligned with Antigravity native swarm. ` +
-        'Actions: "title" names or starts a fresh swarm; "add" spawns one worker, n copies, or a parallel batch via tasks[] (strings or heterogeneous {name, brief, thinking, model, workspace, fork} objects) and can inline title/repo_root; ' +
-        '"status" lists every member, model, activity, and state (waiting, working, stopped, killed) — or pass all=true to list all concurrent swarms in this hub; ' +
-        '"models" lists available pi models; ' +
+        `Manage the pi-swarm of local and remote SSH pi workers (base model "${hub.defaultModel || DEFAULT_MODEL || 'pi CLI default'}"; default thinking tiers when omitted: direct workers=${DEFAULT_WORKER_THINKING}, nested helpers=${DEFAULT_HELPER_THINKING}; override freely via thinking/model) aligned with Antigravity native swarm. ` +
+        'Actions: "title" names or starts a fresh swarm; "add" spawns one worker, n copies, or a parallel batch via tasks[] (strings or heterogeneous {name, brief, thinking, model, workspace, node, fork} objects) and can inline title/repo_root; ' +
+        '"status" lists every member, node, model, activity, and state (waiting, working, stopped, killed) — or pass all=true to list all concurrent swarms in this hub; ' +
+        '"nodes" probes configured cluster nodes (online/offline, available RAM, active/max worker capacity, active SSH endpoint); ' +
+        '"models" lists available pi models (optionally on a specific node); ' +
         '"model" switches a waiting/stopped worker to another model and/or thinking level keeping its conversation and resumes it; ' +
-        '"kill" permanently ends a worker (or all=true in parallel) and deletes its own share/branch workspace (land work first; does not kill its helpers). ' +
+        '"sync" fetches committed Git branches from one or all remote workers back into the local repository for diff/merge; ' +
+        '"kill" permanently ends a worker (or all=true in parallel), auto-fetches remote branches best-effort, and deletes its share/branch workspace (does not kill its helpers). ' +
         'For concurrent main sessions, pass session_id (your Conversation ID) and/or explicit swarm_id so swarms stay isolated. ' +
         'Each worker model request is a single attempt with a 300s per-request timeout (paused while tools run; override via PI_SWARM_REQUEST_TIMEOUT_MS) and zero retries: on timeout or a provider auto-retry the turn is aborted (force-killed if abort is ignored), the worker returns to waiting (or stopped), and exactly one [SYSTEM] "cancelled" notice is posted to its parent — re-@mention it to try again.',
       inputSchema: {
@@ -93,8 +101,8 @@ export function registerSwarmTools(mcp, hub) {
         properties: {
           action: {
             type: 'string',
-            enum: ['status', 'models', 'add', 'model', 'kill', 'title'],
-            description: 'What to do: status, models, add, model, kill, or title.',
+            enum: ['status', 'nodes', 'models', 'add', 'model', 'sync', 'kill', 'title'],
+            description: 'What to do: status, nodes, models, add, model, sync, kill, or title.',
           },
           swarm_id: {
             type: 'string',
@@ -142,12 +150,13 @@ export function registerSwarmTools(mcp, hub) {
                     },
                     model: { type: 'string', description: 'Per-worker pi model spec override.' },
                     workspace: { type: 'string', enum: ['inherit', 'share', 'branch'] },
+                    node: { type: 'string', description: 'Per-worker target node ID or "@tag" override (omit for automatic scheduling).' },
                     fork: { type: 'string', description: 'Existing pi worker name whose session to fork.' },
                   },
                 },
               ],
             },
-            description: 'For add: parallel batch of string slices (<name>-1..k) or heterogeneous task objects ({ name?, brief, thinking?, model?, workspace?, fork? }).',
+            description: 'For add: parallel batch of string slices (<name>-1..k) or heterogeneous task objects ({ name?, brief, thinking?, model?, workspace?, node?, fork? }).',
           },
           model: {
             type: 'string',
@@ -167,13 +176,17 @@ export function registerSwarmTools(mcp, hub) {
             enum: ['inherit', 'share', 'branch'],
             description: 'For add: "inherit" (default, shared directory), "share" (git worktree), or "branch" (isolated git clone).',
           },
+          node: {
+            type: 'string',
+            description: 'For add or models: optional target node ID or "@tag" (omit or pass "auto" for automatic cluster scheduling).',
+          },
           title: {
             type: 'string',
             description: 'For title (or inline on add when creating a new swarm): short title for the swarm.',
           },
           all: {
             type: 'boolean',
-            description: 'For status: list all swarms in this hub. For models: list all available models. For kill: kill all active workers in parallel.',
+            description: 'For status: list all swarms in this hub. For models: list all available models. For sync: sync all active branch-bearing workers. For kill: kill all active workers in parallel.',
           },
           reason: {
             type: 'string',
@@ -196,6 +209,7 @@ export function registerSwarmTools(mcp, hub) {
         thinking: args.thinking,
         fork: args.fork,
         workspace: args.workspace,
+        node: args.node,
         title: args.title,
         repoRoot: args.repo_root,
         fresh: Boolean(args.fresh),
@@ -305,6 +319,7 @@ function printHelp() {
       '',
       'Options:',
       '  --data-dir <path>       Persistent state directory (fallback: PI_SWARM_DATA_DIR)',
+      '  --nodes-file <path>     Cluster nodes JSON config (fallback: PI_SWARM_NODES_FILE, PI_SWARM_NODES, <data-dir>/nodes.json)',
       '  --default-model <spec>  Default worker model spec (fallback: PI_SWARM_DEFAULT_MODEL, or pi CLI default)',
       '  --pi-bin <path>         Path to pi CLI executable (fallback: PI_SWARM_PI_BIN, PI_BINARY, "pi")',
       '  -h, --help              Show this help message and exit',
@@ -322,10 +337,15 @@ async function main() {
   const dataDir = parseDataDir(argv);
   const defaultModel = parseDefaultModel(argv);
   const piBinary = parsePiBin(argv);
-  const hub = new SwarmHub({ dataDir, defaultModel, piBinary });
-  const ipc = new IpcServer(dataDir, hub);
-  const socketPath = await ipc.start();
-  hub.setSocketPath(socketPath);
+  const nodesFile = parseNodesFile(argv);
+  const hub = new SwarmHub({ dataDir, defaultModel, piBinary, nodesFile });
+  const ipc = new IpcServer(dataDir, hub, {
+    tcpHost: hub.nodes.ipcConfig.host,
+    tcpPort: hub.nodes.ipcConfig.port,
+    advertiseHost: hub.nodes.ipcConfig.advertise_host,
+  });
+  await ipc.start();
+  hub.setIpcServer(ipc);
 
   const mcp = new McpStdioServer({ name: 'pi-swarm', version: '0.2.0' });
   registerSwarmTools(mcp, hub);

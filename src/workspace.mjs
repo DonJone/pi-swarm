@@ -5,13 +5,16 @@
  * - "branch":  isolated local git clone
  */
 import { execFile } from 'node:child_process';
-import { access, mkdir, rm } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { access, copyFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
 export const WORKSPACE_MODES = Object.freeze(['inherit', 'share', 'branch']);
+export const SYNC_DIRTY_MODES = Object.freeze(['snapshot', 'head', 'reject']);
 
 async function pathExists(p) {
   try {
@@ -22,11 +25,12 @@ async function pathExists(p) {
   }
 }
 
-async function runGit(cwd, args) {
+async function runGit(cwd, args, envOverride = null) {
   try {
     const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
       encoding: 'utf8',
       maxBuffer: 10 * 1024 * 1024,
+      ...(envOverride ? { env: { ...process.env, ...envOverride } } : {}),
     });
     return { ok: true, stdout, stderr: '' };
   } catch (err) {
@@ -35,6 +39,102 @@ async function runGit(cwd, args) {
       stdout: typeof err.stdout === 'string' ? err.stdout : '',
       stderr: typeof err.stderr === 'string' ? err.stderr : String(err.message || err),
     };
+  }
+}
+
+/**
+ * Return the currently checked-out branch name for `dir`, or null if detached / not a repo.
+ */
+export async function getCurrentBranch(dir) {
+  const res = await runGit(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return res.ok ? res.stdout.trim() || null : null;
+}
+
+/**
+ * Resolve a commit SHA representing `dir` for syncing to a remote node.
+ * - Clean tree or syncDirty="head": returns HEAD directly.
+ * - Dirty tree with syncDirty="reject": throws an actionable error.
+ * - Dirty tree with syncDirty="snapshot" (default): builds a dangling commit-tree using an
+ *   isolated temporary GIT_INDEX_FILE so the user's real index and working tree are untouched.
+ */
+export async function createSnapshotCommit(dir, { swarmId = 'swarm', syncDirty = 'snapshot' } = {}) {
+  if (!SYNC_DIRTY_MODES.includes(syncDirty)) {
+    throw new Error(`Invalid sync_dirty mode "${syncDirty}". Use: ${SYNC_DIRTY_MODES.join(', ')}.`);
+  }
+  const repo = await inspectRepo(dir);
+  if (!repo.isGitRepo) {
+    return { isGitRepo: false, gitRoot: null, hasHead: false, headSha: null, commitSha: null, dirty: false, dirtySnapshot: false };
+  }
+  if (!repo.hasHead) {
+    return { isGitRepo: true, gitRoot: repo.gitRoot, hasHead: false, headSha: null, commitSha: null, dirty: false, dirtySnapshot: false };
+  }
+
+  const statusRes = await runGit(repo.gitRoot, ['status', '--porcelain']);
+  if (!statusRes.ok) {
+    throw new Error(`git status failed in "${repo.gitRoot}": ${statusRes.stderr.trim() || statusRes.stdout.trim()}`);
+  }
+  const dirty = statusRes.stdout.trim().length > 0;
+  if (!dirty || syncDirty === 'head') {
+    return {
+      isGitRepo: true,
+      gitRoot: repo.gitRoot,
+      hasHead: true,
+      headSha: repo.head,
+      commitSha: repo.head,
+      dirty,
+      dirtySnapshot: false,
+    };
+  }
+  if (syncDirty === 'reject') {
+    throw new Error(
+      `Repository "${repo.gitRoot}" has uncommitted changes and sync_dirty is "reject". Commit/stash changes or set sync_dirty="snapshot" or "head".`,
+    );
+  }
+
+  const tmpIndex = join(tmpdir(), `pisw-idx-${process.pid}-${randomBytes(6).toString('hex')}`);
+  try {
+    const idxPathRes = await runGit(repo.gitRoot, ['rev-parse', '--git-path', 'index']);
+    if (idxPathRes.ok) {
+      const idxPath = resolve(repo.gitRoot, idxPathRes.stdout.trim());
+      if (await pathExists(idxPath)) {
+        await copyFile(idxPath, tmpIndex);
+      }
+    }
+
+    const idxEnv = { GIT_INDEX_FILE: tmpIndex };
+    const addRes = await runGit(repo.gitRoot, ['add', '-A'], idxEnv);
+    if (!addRes.ok) {
+      throw new Error(`git add -A (snapshot) failed: ${addRes.stderr.trim() || addRes.stdout.trim()}`);
+    }
+    const treeRes = await runGit(repo.gitRoot, ['write-tree'], idxEnv);
+    if (!treeRes.ok) {
+      throw new Error(`git write-tree (snapshot) failed: ${treeRes.stderr.trim() || treeRes.stdout.trim()}`);
+    }
+    const treeSha = treeRes.stdout.trim();
+    const commitRes = await runGit(
+      repo.gitRoot,
+      ['commit-tree', treeSha, '-p', repo.head, '-m', `pi-swarm snapshot (${swarmId})`],
+      {
+        GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME || 'pi-swarm',
+        GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL || 'pi-swarm@local',
+        GIT_COMMITTER_NAME: process.env.GIT_COMMITTER_NAME || 'pi-swarm',
+        GIT_COMMITTER_EMAIL: process.env.GIT_COMMITTER_EMAIL || 'pi-swarm@local',
+      },
+    );
+    if (!commitRes.ok) {
+      throw new Error(`git commit-tree (snapshot) failed: ${commitRes.stderr.trim() || commitRes.stdout.trim()}`);
+    }
+    return {
+      isGitRepo: true,
+      gitRoot: repo.gitRoot,
+      hasHead: true,
+      headSha: repo.head,
+      commitSha: commitRes.stdout.trim(),
+      dirty: true,
+      dirtySnapshot: true,
+    };
+  } finally {
+    await rm(tmpIndex, { force: true }).catch(() => {});
   }
 }
 

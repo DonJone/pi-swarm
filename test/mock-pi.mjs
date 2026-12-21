@@ -18,6 +18,7 @@ function getArg(flag) {
   return idx >= 0 && idx + 1 < argv.length ? argv[idx + 1] : null;
 }
 
+const ipcUrl = process.env.PI_SWARM_IPC_URL;
 const socketPath = process.env.PI_SWARM_SOCKET;
 const token = process.env.PI_SWARM_TOKEN;
 const selfName = process.env.PI_SWARM_MEMBER || 'mock';
@@ -51,27 +52,23 @@ function send(obj) {
 function callHub(endpoint, payload) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload ?? {});
-    const req = http.request(
-      {
-        socketPath,
-        path: endpoint,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          'x-pi-swarm-token': token,
-        },
-      },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => {
-          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (!parsed.ok) reject(new Error(parsed.error));
-          else resolve(parsed.data);
-        });
-      },
-    );
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(body),
+      'x-pi-swarm-token': token,
+    };
+    const onResponse = (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!parsed.ok) reject(new Error(parsed.error));
+        else resolve(parsed.data);
+      });
+    };
+    const req = ipcUrl
+      ? http.request(new URL(endpoint, ipcUrl), { method: 'POST', headers }, onResponse)
+      : http.request({ socketPath, path: endpoint, method: 'POST', headers }, onResponse);
     req.on('error', reject);
     req.write(body);
     req.end();

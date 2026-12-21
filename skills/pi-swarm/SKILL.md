@@ -40,11 +40,12 @@ Keep the main session thin. You own boundaries, contracts, and decisions. Worker
   - `inherit` (default): shares the parent working directory. Use this for read-only analysis and for edits to non-overlapping files.
   - `share`: a Git worktree on branch `pi-swarm/<id>/<name>`. Use this when concurrent workers may edit the same files or run conflicting builds.
   - `branch`: an isolated local Git clone on branch `pi-swarm/<id>/<name>`.
-- **Peer-to-peer workers**: every worker has `swarm` (`status`, `models`, `add`, `model`, `kill`), `swarm_post`, and `swarm_read`. A worker may `kill` or switch the `model` only of helpers it added. A worker may switch its own `model`. Only the coordinator can use the `title` action.
+- **Peer-to-peer workers**: every worker has `swarm` (`status`, `nodes`, `models`, `add`, `model`, `kill`), `swarm_post`, and `swarm_read`. A worker may `kill` or switch the `model` only of helpers it added. A worker may switch its own `model`. Only the coordinator can use `title` and `sync`.
+- **Multi-node SSH clusters**: when remote SSH hosts are configured in `nodes.json` (or `PI_SWARM_NODES_FILE` / `PI_SWARM_NODES`), workers are automatically scheduled across remote nodes (`include_local` defaults to `false`). Pass `node` (node ID or `@tag`) on `add` or per `tasks[]` item to pin placement. Run `swarm(action="nodes")` to inspect online status, active LAN/FRP endpoint, free RAM, and worker counts. Run `swarm(action="sync", name=...)` or `swarm(action="sync", all=true)` to fetch remote worker branches back into the local repository before merging.
 
 ## Tool Quick Reference
 
-- `swarm`: `{ action: "status" | "models" | "add" | "model" | "kill" | "title", swarm_id?, session_id?, repo_root?, fresh?, name?, brief?, n?, tasks?: Array<string | { name?, brief?, task?, thinking?, model?, workspace?, fork? }>, model?, thinking?: "off"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max", fork?, workspace?: "inherit"|"share"|"branch", title?, all?, reason? }`
+- `swarm`: `{ action: "status" | "nodes" | "models" | "add" | "model" | "sync" | "kill" | "title", swarm_id?, session_id?, repo_root?, fresh?, name?, brief?, n?, tasks?: Array<string | { name?, brief?, task?, thinking?, model?, workspace?, node?, fork? }>, model?, thinking?: "off"|"minimal"|"low"|"medium"|"high"|"xhigh"|"max", fork?, workspace?: "inherit"|"share"|"branch", node?, title?, all?, reason? }`
   - Worker names must be lowercase, use only `[a-z0-9_-]`, and have at most 24 characters.
   - Each worker turn has a single attempt, with a timeout of `PI_SWARM_REQUEST_TIMEOUT_MS` (default 300000 ms, paused while tools run) and no retries. On timeout, the turn is aborted, the worker returns to `waiting` or `stopped`, and the hub posts one `[SYSTEM]` "cancelled" notice to its parent. Re-`@mention` the worker to try again.
 - `swarm_post`: `{ text, swarm_id?, session_id? }`
@@ -95,6 +96,7 @@ One `pi-swarm_hub` MCP server serves every concurrent Antigravity main session. 
    - Call `swarm(action="status", swarm_id="<swarm_id>")` to check active tool activity and idle time. Call `swarm(action="status", all=true)` to check every concurrent swarm.
 
 3. **Land the work, pipeline the tail, and clean up**
+   - For remote SSH workers in `share` or `branch` mode, run `swarm(action="sync", swarm_id="<swarm_id>", all=true)` first to fetch committed remote branches into the local repository.
    - For `share` or `branch` workers, inspect and merge their branch with `git` before you kill them.
    - Run final verification, build, doc, and release steps in parallel where you can. Reuse tested artifacts instead of repeating a full build.
-   - Call `swarm(action="kill", swarm_id="<swarm_id>", all=true)` once the work lands. This ends only this swarm's active workers, in parallel, and deletes their `share` or `branch` workspaces.
+   - Call `swarm(action="kill", swarm_id="<swarm_id>", all=true)` once the work lands. This ends only this swarm's active workers, in parallel, performs a best-effort pre-kill fetch for remote branches, and deletes their `share` or `branch` workspaces.

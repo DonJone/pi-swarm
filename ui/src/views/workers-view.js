@@ -161,6 +161,49 @@ function buildForest(members) {
   return forest;
 }
 
+function formatRamGb(mb) {
+  if (!Number.isFinite(mb) || mb <= 0) return '';
+  const gb = mb / 1024;
+  return gb >= 10 ? `${gb.toFixed(0)}G` : `${gb.toFixed(1)}G`;
+}
+
+function renderNodesStrip(nodes) {
+  if (!Array.isArray(nodes) || nodes.length === 0) return null;
+  const visible = nodes.filter((n) => n && (n.enabled || n.active_workers > 0 || n.transport === 'ssh'));
+  if (!visible.length) return null;
+  return el(
+    'div',
+    { class: 'ps-nodes-strip', role: 'region', 'aria-label': 'Cluster nodes' },
+    visible.map((n) => {
+      const status = n.status || 'unknown';
+      const dotClass =
+        status === 'online'
+          ? 'ps-dot ps-dot--waiting'
+          : status === 'offline'
+            ? 'ps-dot ps-dot--killed'
+            : 'ps-dot ps-dot--stopped';
+      const mem = formatRamGb(n.mem_available_mb);
+      const cap = n.enabled ? `${n.active_workers}/${n.max_workers}` : 'off';
+      const metaText = status === 'offline' ? 'offline' : mem ? `${cap} ${mem}` : cap;
+      const titleParts = [
+        `${n.id} (${n.transport}${n.active_endpoint ? `: ${n.active_endpoint}` : n.host ? `: ${n.host}` : ''})`,
+        `status: ${status}`,
+        `workers: ${n.active_workers}/${n.max_workers}`,
+      ];
+      if (mem) titleParts.push(`free RAM: ${mem}${n.mem_total_mb ? ` / ${formatRamGb(n.mem_total_mb)}` : ''}`);
+      return el(
+        'span',
+        { class: 'ps-node-pill', 'data-node': n.id, 'data-status': status, title: titleParts.join(' | ') },
+        [
+          el('span', { class: dotClass, 'aria-hidden': 'true' }),
+          el('span', { class: 'ps-node-pill-name', text: n.id }),
+          el('span', { class: 'ps-node-pill-meta', text: metaText }),
+        ],
+      );
+    }),
+  );
+}
+
 function shortBranch(branch) {
   const tail = String(branch).split('/').pop() || String(branch);
   return truncateMiddle(tail, 24);
@@ -212,17 +255,29 @@ function renderCard(m, state) {
   const meta = el('div', { class: 'ps-worker-meta' }, [
     el('span', { class: 'ps-worker-model', title: m.model || 'Default model', text: shortModel(m.model) }),
   ]);
+  const tags = [];
+  const showNodeTag = m.node && (m.node !== 'local' || (Array.isArray(state.nodes) && state.nodes.length > 1));
+  if (showNodeTag) {
+    tags.push(
+      el('span', {
+        class: 'ps-tag ps-tag--node',
+        title: `Node: ${m.node}`,
+        text: m.node,
+      }),
+    );
+  }
   if (m.workspace && m.workspace !== 'inherit') {
     const tagText = m.workspace === 'branch' && m.branch ? `branch ${shortBranch(m.branch)}` : m.workspace;
-    meta.append(
-      el('span', { class: 'ps-worker-tags' }, [
-        el('span', {
-          class: `ps-tag ps-tag--${m.workspace}`,
-          title: m.branch ? `${m.workspace}: ${m.branch}` : m.workspace,
-          text: tagText,
-        }),
-      ]),
+    tags.push(
+      el('span', {
+        class: `ps-tag ps-tag--${m.workspace}`,
+        title: m.branch ? `${m.workspace}: ${m.branch}` : m.workspace,
+        text: tagText,
+      }),
     );
+  }
+  if (tags.length) {
+    meta.append(el('span', { class: 'ps-worker-tags' }, tags));
   }
   card.append(meta);
 
@@ -352,12 +407,14 @@ export function mountWorkersView(container, { store, actions }) {
   container.addEventListener('click', onClick);
 
   function signature(state, active, killed) {
-    const pick = (m) => [m.name, m.status, m.parent, m.model, m.workspace, m.branch, m.activity, m.idle_seconds, m.last_message];
+    const pick = (m) => [m.name, m.node, m.status, m.parent, m.model, m.workspace, m.branch, m.activity, m.idle_seconds, m.last_message];
+    const pickNode = (n) => [n.id, n.status, n.enabled, n.active_workers, n.max_workers, n.mem_available_mb, n.active_endpoint];
     return JSON.stringify([
       state.hasSwarm,
       state.loading,
       state.selectedWorker,
       state.filters?.member || '',
+      (state.nodes || []).map(pickNode),
       active.map(pick),
       killed.map(pick),
     ]);
@@ -368,6 +425,8 @@ export function mountWorkersView(container, { store, actions }) {
     const focusKey = focused && container.contains(focused) ? focused.getAttribute('data-focus-key') : null;
 
     const parts = [];
+    const nodesStrip = renderNodesStrip(state.nodes);
+    if (nodesStrip) parts.push(nodesStrip);
     if (!state.hasSwarm) {
       parts.push(
         state.loading

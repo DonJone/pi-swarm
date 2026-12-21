@@ -121,6 +121,7 @@ export class SwarmStore {
       members: {
         [COORDINATOR]: {
           parent: null,
+          node: 'local',
           model: coordinatorModel || DEFAULT_COORDINATOR_MODEL,
           workspace: 'inherit',
           cwd: repoRoot,
@@ -213,10 +214,14 @@ export class SwarmStore {
     const now = new Date().toISOString();
     this.state.members[normalized] = {
       parent: COORDINATOR,
+      node: 'local',
       model: this.state.default_model,
       workspace: 'inherit',
       cwd: this.state.repo_root,
       branch: null,
+      remote_mirror: null,
+      base_sha: null,
+      session_dir: this.sessionsDir,
       session_file: this.sessionPathFor(normalized),
       status: 'stopped',
       last_read_seq: 0,

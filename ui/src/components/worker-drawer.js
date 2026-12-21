@@ -81,6 +81,7 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
     return { wrap, dd };
   };
   const activityRow = row('Activity');
+  const nodeRow = row('Node');
   const modelRow = row('Model');
   const workspaceRow = row('Workspace');
   const dirRow = row('Directory');
@@ -242,6 +243,14 @@ export function mountWorkerDrawer(dialogEl, { store, actions }) {
       if (showActivity) {
         const idle = formatIdle(m.idle_seconds);
         activityRow.dd.textContent = idle ? `${m.activity} (${idle})` : m.activity;
+      }
+
+      const showNode = Boolean(m.node && (m.node !== 'local' || (Array.isArray(state.nodes) && state.nodes.length > 1)));
+      nodeRow.wrap.hidden = !showNode;
+      if (showNode) {
+        const nodeInfo = (state.nodes || []).find((n) => n && n.id === m.node);
+        const endpoint = nodeInfo?.active_endpoint || nodeInfo?.host;
+        nodeRow.dd.textContent = endpoint && m.node !== 'local' ? `${m.node} (${endpoint})` : m.node;
       }
 
       modelValue.textContent = shortModel(m.model);

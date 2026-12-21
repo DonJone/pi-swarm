@@ -1,49 +1,76 @@
 /**
  * Pi extension loaded into every pi-swarm worker via `pi -e`.
- * Exposes native-aligned `swarm`, `swarm_post`, and `swarm_read` tools over Unix socket IPC.
+ * Exposes native-aligned `swarm`, `swarm_post`, and `swarm_read` tools over
+ * local Unix socket/named pipe IPC (`PI_SWARM_SOCKET`) or HTTP TCP/tunnel IPC (`PI_SWARM_IPC_URL`).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import http from "node:http";
 
+interface HubTarget {
+  ipcUrl?: string;
+  socketPath?: string;
+}
+
 function callHub(
-  socketPath: string,
+  target: HubTarget,
   token: string,
   endpoint: string,
   payload: Record<string, unknown>,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload ?? {});
-    const req = http.request(
-      {
-        socketPath,
-        path: endpoint,
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(body),
-          "x-pi-swarm-token": token,
-        },
-        timeout: 30_000,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          try {
-            const parsed = JSON.parse(text);
-            if (!parsed.ok) {
-              reject(new Error(parsed.error || `IPC error (${res.statusCode})`));
-              return;
-            }
-            resolve(parsed.data);
-          } catch (err) {
-            reject(new Error(`Invalid IPC response: ${(err as Error).message}`));
+    const headers = {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(body),
+      "x-pi-swarm-token": token,
+    };
+
+    const handleResponse = (res: http.IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        try {
+          const parsed = JSON.parse(text);
+          if (!parsed.ok) {
+            reject(new Error(parsed.error || `IPC error (${res.statusCode})`));
+            return;
           }
-        });
-      },
-    );
+          resolve(parsed.data);
+        } catch (err) {
+          reject(new Error(`Invalid IPC response: ${(err as Error).message}`));
+        }
+      });
+    };
+
+    let req: http.ClientRequest;
+    if (target.ipcUrl) {
+      let url: URL;
+      try {
+        url = new URL(endpoint, target.ipcUrl);
+      } catch (err) {
+        reject(new Error(`Invalid PI_SWARM_IPC_URL "${target.ipcUrl}": ${(err as Error).message}`));
+        return;
+      }
+      if (url.protocol !== "http:") {
+        reject(new Error(`Unsupported PI_SWARM_IPC_URL protocol "${url.protocol}" (only http: is supported).`));
+        return;
+      }
+      req = http.request(url, { method: "POST", headers, timeout: 30_000 }, handleResponse);
+    } else {
+      req = http.request(
+        {
+          socketPath: target.socketPath,
+          path: endpoint,
+          method: "POST",
+          headers,
+          timeout: 30_000,
+        },
+        handleResponse,
+      );
+    }
+
     req.on("timeout", () => req.destroy(new Error(`IPC request to ${endpoint} timed out`)));
     req.on("error", reject);
     req.write(body);
@@ -60,28 +87,34 @@ function asTextResult(data: unknown, isError = false) {
 }
 
 export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
-  const socketPath = process.env.PI_SWARM_SOCKET;
-  const token = process.env.PI_SWARM_TOKEN;
+  const ipcUrl = process.env.PI_SWARM_IPC_URL?.trim() || undefined;
+  const socketPath = process.env.PI_SWARM_SOCKET?.trim() || undefined;
+  const token = process.env.PI_SWARM_TOKEN?.trim() || undefined;
   const selfName = process.env.PI_SWARM_MEMBER || "worker";
   const debug = process.env.PI_SWARM_DEBUG === "1";
 
-  if (!socketPath || !token) {
+  if ((!ipcUrl && !socketPath) || !token) {
     // A plain pi session with no PI_SWARM_* variables set at all is the
     // normal, expected case outside a swarm; stay quiet so standalone pi
     // usage is not cluttered with diagnostic noise. Only log when the user
     // asked for debug output, or when the config is partial (some but not
     // all PI_SWARM_* variables set), which usually signals a mistake.
     const hasPartialConfig = Boolean(
-      process.env.PI_SWARM_SOCKET || process.env.PI_SWARM_TOKEN || process.env.PI_SWARM_MEMBER,
+      process.env.PI_SWARM_IPC_URL || process.env.PI_SWARM_SOCKET || process.env.PI_SWARM_TOKEN || process.env.PI_SWARM_MEMBER,
     );
     if (debug || hasPartialConfig) {
-      const missing = [!socketPath ? "PI_SWARM_SOCKET" : null, !token ? "PI_SWARM_TOKEN" : null].filter(Boolean);
+      const missing = [
+        !ipcUrl && !socketPath ? "PI_SWARM_SOCKET or PI_SWARM_IPC_URL" : null,
+        !token ? "PI_SWARM_TOKEN" : null,
+      ].filter(Boolean);
       console.error(
         `[NOTE] pi-swarm worker extension disabled: missing required env var(s) ${missing.join(", ")}. This session runs as a plain pi session.`,
       );
     }
     return;
   }
+
+  const hubTarget: HubTarget = { ipcUrl, socketPath };
 
   const ThinkingLevelSchema = Type.Union([
     Type.Literal("off"),
@@ -97,8 +130,8 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
     name: "swarm",
     label: "Swarm",
     description:
-      "Manage the swarm: check `status`, list `models`, `add` helper workers in your workspace (or `share`/`branch` of it), switch `model`/`thinking` for yourself or helpers you added, or `kill` helpers you added.",
-    promptSnippet: "Manage swarm roster, helpers, and models (status, models, add, model, kill)",
+      "Manage the swarm: check `status`, inspect cluster `nodes`, list `models`, `add` helper workers in your workspace (or `share`/`branch` of it), switch `model`/`thinking` for yourself or helpers you added, or `kill` helpers you added.",
+    promptSnippet: "Manage swarm roster, nodes, helpers, and models (status, nodes, models, add, model, kill)",
     promptGuidelines: [
       `Use swarm(action="add") only for bounded subtasks; helpers work in your workspace (or share/branch) and should report back to @${selfName}.`,
       "Helpers added without an explicit model or thinking default to low thinking level.",
@@ -107,6 +140,7 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("status"),
+        Type.Literal("nodes"),
         Type.Literal("models"),
         Type.Literal("add"),
         Type.Literal("model"),
@@ -128,6 +162,7 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
               workspace: Type.Optional(
                 Type.Union([Type.Literal("inherit"), Type.Literal("share"), Type.Literal("branch")]),
               ),
+              node: Type.Optional(Type.String({ description: "Target node ID or @tag override." })),
               fork: Type.Optional(Type.String({ description: "Existing worker name whose session to fork." })),
             }),
           ]),
@@ -157,12 +192,15 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
           description: '"inherit" (default), "share" (git worktree), or "branch" (isolated git clone).',
         }),
       ),
+      node: Type.Optional(
+        Type.String({ description: 'Optional target node ID or "@tag" for add or models (omit for automatic scheduling).' }),
+      ),
       all: Type.Optional(Type.Boolean({ description: "For models: list all available models." })),
       reason: Type.Optional(Type.String({ description: "Why the model or thinking level is being switched (for model)." })),
     }),
     async execute(_toolCallId, params) {
       try {
-        const data = await callHub(socketPath, token, "/swarm", params as Record<string, unknown>);
+        const data = await callHub(hubTarget, token, "/swarm", params as Record<string, unknown>);
         return asTextResult(data);
       } catch (err) {
         return asTextResult(`swarm(${params.action}) failed: ${(err as Error).message}`, true);
@@ -186,7 +224,7 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params) {
       try {
-        const data = await callHub(socketPath, token, "/post", { text: params.text });
+        const data = await callHub(hubTarget, token, "/post", { text: params.text });
         return asTextResult(data);
       } catch (err) {
         return asTextResult(`swarm_post failed: ${(err as Error).message}`, true);
@@ -205,7 +243,7 @@ export default function piSwarmWorkerExtension(pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params) {
       try {
-        const data = await callHub(socketPath, token, "/read", params as Record<string, unknown>);
+        const data = await callHub(hubTarget, token, "/read", params as Record<string, unknown>);
         return asTextResult(data);
       } catch (err) {
         return asTextResult(`swarm_read failed: ${(err as Error).message}`, true);

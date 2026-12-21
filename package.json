@@ -33,7 +33,7 @@
     "check:ui": "node scripts/build-panel.mjs --check",
     "check:hygiene": "node scripts/check-hygiene.mjs",
     "preview:ui": "node scripts/preview-panel.mjs",
-    "test": "node --test test/mentions.test.mjs test/board-store.test.mjs test/workspace.test.mjs test/hub-p2p.test.mjs test/config-security.test.mjs",
+    "test": "node --test test/mentions.test.mjs test/board-store.test.mjs test/workspace.test.mjs test/hub-p2p.test.mjs test/config-security.test.mjs test/multi-node.test.mjs",
     "test:panel": "node --test test/panel-mcp.test.mjs test/panel-ui.test.mjs test/scale-52.test.mjs",
     "test:live": "PI_SWARM_LIVE=1 node --test test/live-pi-smoke.test.mjs",
     "test:all": "npm test && npm run test:panel",

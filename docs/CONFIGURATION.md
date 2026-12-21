@@ -16,6 +16,15 @@ This page documents every environment variable and CLI flag that `src/mcp-server
 | `PI_SWARM_SPAWN_CONCURRENCY` | Chunk size for batched worker boot in `addWorker()`. Instead of booting all requested workers in one unbounded `Promise.allSettled`, boots run in sequential, order-preserving batches of this size. | `8` |
 | `PI_SWARM_MAX_CONCURRENT_TURNS` | Maximum number of worker turns (`worker.prompt()` calls) allowed to run at once, enforced by a FIFO queue/semaphore around `#deliverWakePrompt`. `0` means unlimited. | `16` (`0` = unlimited) |
 | `PI_SWARM_DATA_DIR` | Fallback persistent state directory, used when the `--data-dir` CLI flag is omitted. | a directory under the user's home folder |
+| `PI_SWARM_NODES_FILE` | Path to a JSON cluster nodes configuration file. Overrides `<data-dir>/nodes.json`. | unset (`<data-dir>/nodes.json` if present) |
+| `PI_SWARM_NODES` | Inline JSON or compact shorthand (`linux-1=user@host1,linux-2=user@host2:2222`) defining cluster nodes when no nodes file is passed. | unset |
+| `PI_SWARM_NODE_POLICY` | Multi-node scheduling policy: `least_loaded`, `most_memory`, or `round_robin`. | `least_loaded` |
+| `PI_SWARM_INCLUDE_LOCAL` | Set `true` to also schedule workers on the hub machine when remote nodes are configured. | `false` when remote nodes exist; `true` otherwise |
+| `PI_SWARM_SYNC_DIRTY` | How local uncommitted changes sync to remote SSH nodes: `snapshot` (lossless temporary commit-tree), `head` (committed `HEAD` only), or `reject`. | `snapshot` |
+| `PI_SWARM_IPC_MODE` | Remote worker IPC transport: `tunnel` (SSH reverse tunnel over loopback) or `tcp` (direct LAN HTTP TCP). | `tunnel` |
+| `PI_SWARM_IPC_HOST` | Bind address for TCP IPC when `PI_SWARM_IPC_MODE=tcp`. | `127.0.0.1` (`0.0.0.0` in `tcp` mode) |
+| `PI_SWARM_IPC_PORT` | Bind port for TCP IPC (`0` allocates an ephemeral port). | `0` |
+| `PI_SWARM_IPC_ADVERTISE_HOST` | Hub host/IP advertised to remote workers in direct `tcp` mode. | unset |
 | `PI_SWARM_PANEL_HTML` | Optional path to an alternate built panel HTML bundle served by `swarm_panel`. | `dist/panel.html` |
 
 ## CLI flags
@@ -25,9 +34,70 @@ This page documents every environment variable and CLI flag that `src/mcp-server
 | Flag | Purpose |
 | --- | --- |
 | `--data-dir <path>` | Persistent state directory for swarm boards, rosters, and sessions. Overrides `PI_SWARM_DATA_DIR`. |
+| `--nodes-file <path>` | Path to cluster nodes JSON configuration. Overrides `PI_SWARM_NODES_FILE`. |
 | `--default-model <spec>` | Default worker model spec. Overrides `PI_SWARM_DEFAULT_MODEL`. |
 | `--pi-bin <path>` | Path to the `pi` CLI executable. Overrides `PI_SWARM_PI_BIN` and `PI_BINARY`. |
 | `-h`, `--help` | Print CLI usage and exit. |
+
+## Multi-node cluster configuration (`nodes.json`)
+
+Place a `nodes.json` file in your `--data-dir` (for example `~/.gemini/antigravity/pi-swarm/nodes.json`), or point to one with `--nodes-file` or `PI_SWARM_NODES_FILE`.
+
+When one or more SSH nodes are configured, `include_local` defaults to `false` so the coordinator host runs zero worker processes and offloads all memory usage to remote machines. Each node supports an ordered `endpoints` list for automatic failover (for example, LAN first with a short connect timeout, falling back to an FRP relay address when away from the LAN), as well as `~/.ssh/config` host aliases.
+
+```json
+{
+  "policy": "least_loaded",
+  "include_local": false,
+  "sync_dirty": "snapshot",
+  "ipc": {
+    "mode": "tunnel"
+  },
+  "nodes": [
+    {
+      "id": "linux-1",
+      "transport": "ssh",
+      "endpoints": [
+        { "host": "192.168.1.101", "user": "ci", "label": "lan", "connect_timeout": 3 },
+        { "host": "frp.example.com", "user": "ci", "port": 6021, "label": "frp", "connect_timeout": 10 }
+      ],
+      "max_workers": 8,
+      "pi_bin": "pi",
+      "data_dir": "~/.pi-swarm-remote",
+      "reverse_forwards": [],
+      "tags": ["linux"],
+      "repo_map": {
+        "/path/to/local/repo": "/srv/repos/repo"
+      }
+    },
+    {
+      "id": "linux-2",
+      "transport": "ssh",
+      "endpoints": ["linux-2-lan", "linux-2-frp"],
+      "max_workers": 8,
+      "pi_bin": "pi",
+      "data_dir": "~/.pi-swarm-remote",
+      "tags": ["linux", "high-mem"]
+    }
+  ]
+}
+```
+
+### Remote Linux prerequisites
+
+On each Linux host:
+1. Configure passwordless SSH key authentication from your hub host (and any `~/.ssh/config` aliases if using alias names).
+2. Install Git and Node.js 22+.
+3. Install the `pi` CLI (`npm i -g @mariozechner/pi-coding-agent` or your provider's `pi` package) and authenticate its provider credentials. If your provider gateway runs only on the hub machine's loopback interface, add `"reverse_forwards": ["127.0.0.1:<port>:127.0.0.1:<port>"]` to each SSH node so remote workers reach it over the encrypted SSH tunnel (works over both LAN and FRP). You do **not** need to clone `pi-swarm` onto remote hosts; the hub auto-stages `worker-extension.ts` on demand.
+4. Run `swarm(action="nodes")` from your coordinator to verify online status, active endpoint, available RAM, and `pi` binary availability.
+
+### Syncing remote edits back
+
+Remote workers in `share` or `branch` mode work on isolated branches on their assigned Linux host and are instructed to commit changes before posting `DONE`. Run:
+
+- `swarm(action="sync", name="<worker>")` or `swarm(action="sync", all=true)` to `git fetch` remote branches into your local repository.
+- Review and merge locally with standard `git diff` / `git merge <branch>`.
+- `swarm(action="kill", ...)` also performs a best-effort pre-kill fetch before deleting a remote workspace.
 
 ## Model and thinking resolution order
 

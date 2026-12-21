@@ -124,21 +124,38 @@ export function mountSpawnDialog(dialogEl, { store, actions }) {
 
     const copies = el('input', { class: 'ps-input', id: 'spawn-copies', name: 'n', type: 'number', min: '1', max: String(MAX_COPIES), step: '1', value: '1', inputmode: 'numeric' });
 
+    const enabledNodes = (state.nodes || []).filter((n) => n && n.enabled && n.max_workers > 0);
+    let nodeSelect = null;
+    const optionFields = [
+      field('spawn-model', 'Model', model, 'Leave blank to use the default model, or enter provider/model.'),
+      modelOptions,
+      field('spawn-workspace', 'Workspace', workspace, 'inherit: same folder as parent. share: git worktree. branch: isolated git clone.'),
+    ];
+    if (enabledNodes.length > 0) {
+      nodeSelect = el('select', { class: 'ps-select', id: 'spawn-node', name: 'node' }, [
+        el('option', { value: '', text: 'Auto (cluster scheduler)' }),
+        ...enabledNodes.map((n) => {
+          const freeGb = Number.isFinite(n.mem_available_mb) && n.mem_available_mb > 0 ? `, ${(n.mem_available_mb / 1024).toFixed(1)}G free` : '';
+          const off = n.status === 'offline' ? ', offline' : '';
+          return el('option', { value: n.id, text: `${n.id} (${n.active_workers}/${n.max_workers}${freeGb}${off})` });
+        }),
+      ]);
+      optionFields.push(field('spawn-node', 'Node', nodeSelect, 'Choose a target machine or leave on Auto to balance load.'));
+    }
+    optionFields.push(
+      field('spawn-fork', 'Fork from', fork, 'Start from the context of this worker.'),
+      field('spawn-copies', 'Copies', copies, `Start up to ${MAX_COPIES} workers with the same brief.`),
+    );
+
     const advanced = el('details', { class: 'ps-advanced-details' }, [
       el('summary', { text: 'Options' }),
-      el('div', { class: 'ps-advanced-body' }, [
-        field('spawn-model', 'Model', model, 'Leave blank to use the default model, or enter provider/model.'),
-        modelOptions,
-        field('spawn-workspace', 'Workspace', workspace, 'inherit: same folder as parent. share: shared folder. branch: own git branch.'),
-        field('spawn-fork', 'Fork from', fork, 'Start from the context of this worker.'),
-        field('spawn-copies', 'Copies', copies, `Start up to ${MAX_COPIES} workers with the same brief.`),
-      ]),
+      el('div', { class: 'ps-advanced-body' }, optionFields),
     ]);
     advanced.addEventListener('toggle', () => {
       if (advanced.open) ensureModels();
     });
 
-    refs = { ...refs, name, brief, model, modelOptions, workspace, fork, copies };
+    refs = { ...refs, name, brief, model, modelOptions, workspace, node: nodeSelect, fork, copies };
     return [
       field('spawn-name', 'Name', name, 'Lowercase letters, digits, - and _.'),
       field('spawn-brief', 'Brief', brief),
@@ -187,6 +204,7 @@ export function mountSpawnDialog(dialogEl, { store, actions }) {
     const model = refs.model.value.trim();
     if (model) params.model = model;
     if (refs.workspace.value && refs.workspace.value !== 'inherit') params.workspace = refs.workspace.value;
+    if (refs.node && refs.node.value) params.node = refs.node.value;
     if (refs.fork.value) params.fork = refs.fork.value;
     const n = Number.parseInt(refs.copies.value, 10);
     if (Number.isFinite(n) && n > 1) params.n = Math.min(n, MAX_COPIES);
